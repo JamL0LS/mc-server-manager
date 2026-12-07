@@ -18,16 +18,10 @@ public static class AppPaths
 
 public static class ServerRegistry
 {
-    static readonly JsonSerializerOptions Opts = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     public static List<ServerEntry> Load()
     {
         if (!File.Exists(AppPaths.RegistryFile)) return [];
-        try { return JsonSerializer.Deserialize<List<ServerEntry>>(File.ReadAllText(AppPaths.RegistryFile), Opts) ?? []; }
+        try { return JsonSerializer.Deserialize(File.ReadAllText(AppPaths.RegistryFile), RegistryJson.Default.ListServerEntry) ?? []; }
         catch (JsonException)
         {
             // Keep the broken file instead of overwriting it on next save.
@@ -40,7 +34,12 @@ public static class ServerRegistry
     {
         Directory.CreateDirectory(AppPaths.DataDir);
         var tmp = AppPaths.RegistryFile + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(servers.ToList(), Opts));
+        File.WriteAllText(tmp, JsonSerializer.Serialize(servers.ToList(), RegistryJson.Default.ListServerEntry));
         File.Move(tmp, AppPaths.RegistryFile, true);
     }
 }
+
+// Source-generated so the trimmed .exe can still read and write the server list.
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(List<ServerEntry>))]
+internal partial class RegistryJson : JsonSerializerContext;
