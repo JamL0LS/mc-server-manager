@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ServerManager.App.ImportWindow"
+        Title="Import server" Width="560" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Classes="h1" Text="Import an existing server" />
+    <TextBlock Classes="muted" TextWrapping="Wrap"
+               Text="Pick a server folder you already have. Its files stay where they are and aren't changed by importing." />
+
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBox x:Name="FolderBox" IsReadOnly="True" Watermark="No folder chosen" />
+      <Button Grid.Column="1" Content="Choose folder..." Margin="8,0,0,0" Click="Browse_Click" />
+    </Grid>
+
+    <Grid x:Name="DetailsGrid" ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10" IsVisible="False">
+      <TextBlock Text="Name" VerticalAlignment="Center" />
+      <TextBox Grid.Column="1" x:Name="NameBox" />
+
+      <TextBlock Grid.Row="1" Text="Server type" VerticalAlignment="Center" />
+      <ComboBox Grid.Row="1" Grid.Column="1" x:Name="TypeBox" HorizontalAlignment="Stretch" SelectionChanged="Type_Changed" />
+
+      <TextBlock Grid.Row="2" Text="Minecraft version" VerticalAlignment="Center" />
+      <TextBox Grid.Row="2" Grid.Column="1" x:Name="VersionBox" Watermark="e.g. 1.21.1" />
+
+      <TextBlock Grid.Row="3" x:Name="LoaderLabel" Text="Loader version" VerticalAlignment="Center" />
+      <TextBox Grid.Row="3" Grid.Column="1" x:Name="LoaderBox" />
+
+      <TextBlock Grid.Row="4" x:Name="JarLabel" Text="Server jar" VerticalAlignment="Center" />
+      <TextBox Grid.Row="4" Grid.Column="1" x:Name="JarBox" Watermark="e.g. server.jar" />
+    </Grid>
+
+    <TextBlock x:Name="DetectText" TextWrapping="Wrap" IsVisible="False" />
+
+    <StackPanel x:Name="EulaRow" Orientation="Horizontal" Spacing="4" IsVisible="False">
+      <CheckBox x:Name="EulaBox" Content="I accept the" />
+      <HyperlinkButton Content="Minecraft EULA" NavigateUri="https://aka.ms/MinecraftEULA" Padding="0" VerticalAlignment="Center" />
+    </StackPanel>
+
+    <TextBlock x:Name="ErrorText" Foreground="#FF6B6B" TextWrapping="Wrap" IsVisible="False" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Cancel" Click="Cancel_Click" />
+      <Button x:Name="ImportButton" Content="Import" Classes="accent" IsEnabled="False" Click="Import_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

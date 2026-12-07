@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ServerManager.App"
+        x:Class="ServerManager.App.NewServerWindow"
+        Title="New server" Width="560" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="20" Spacing="12">
+    <TextBlock Classes="h1" Text="Create a new server" />
+
+    <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+      <TextBlock Text="Name" VerticalAlignment="Center" />
+      <TextBox Grid.Column="1" x:Name="NameBox" Text="My Server" />
+
+      <TextBlock Grid.Row="1" Text="Server type" VerticalAlignment="Center" />
+      <ComboBox Grid.Row="1" Grid.Column="1" x:Name="TypeBox" HorizontalAlignment="Stretch" SelectionChanged="Type_Changed" />
+
+      <TextBlock Grid.Row="2" Text="Minecraft version" VerticalAlignment="Center" />
+      <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto">
+        <ComboBox x:Name="VersionBox" HorizontalAlignment="Stretch" SelectionChanged="Version_Changed" />
+        <CheckBox Grid.Column="1" x:Name="SnapshotsBox" Content="Snapshots / betas" Margin="10,0,0,0" IsCheckedChanged="Snapshots_Changed" />
+      </Grid>
+
+      <TextBlock Grid.Row="3" x:Name="LoaderLabel" Text="Loader version" VerticalAlignment="Center" />
+      <ComboBox Grid.Row="3" Grid.Column="1" x:Name="LoaderBox" HorizontalAlignment="Stretch" />
+
+      <TextBlock Grid.Row="4" x:Name="RamLabel" Text="Memory (RAM)" VerticalAlignment="Center" />
+      <Grid Grid.Row="4" Grid.Column="1" ColumnDefinitions="*,70" x:Name="RamRow">
+        <Slider x:Name="RamSlider" Minimum="512" Maximum="{x:Static local:ServerViewModel.MaxMemorySlider}" Value="4096"
+                TickFrequency="512" IsSnapToTickEnabled="True" ValueChanged="Ram_Changed" />
+        <TextBlock Grid.Column="1" x:Name="RamText" Text="4 GB" VerticalAlignment="Center" Margin="12,0,0,0" />
+      </Grid>
+
+      <TextBlock Grid.Row="5" Text="Folder" VerticalAlignment="Center" />
+      <TextBlock Grid.Row="5" Grid.Column="1" x:Name="FolderText" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </Grid>
+
+    <TextBlock x:Name="TypeNote" Classes="muted" TextWrapping="Wrap" />
+
+    <StackPanel Orientation="Horizontal" Spacing="4">
+      <CheckBox x:Name="EulaBox" Content="I accept the" IsCheckedChanged="Eula_Changed" />
+      <HyperlinkButton Content="Minecraft EULA" NavigateUri="https://aka.ms/MinecraftEULA" Padding="0" VerticalAlignment="Center" />
+    </StackPanel>
+
+    <StackPanel x:Name="ProgressPanel" Spacing="6" IsVisible="False">
+      <TextBlock x:Name="StatusText" />
+      <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" />
+      <TextBox x:Name="LogBox" Classes="console" Height="120" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" IsVisible="False" />
+    </StackPanel>
+
+    <TextBlock x:Name="ErrorText" Foreground="#FF6B6B" TextWrapping="Wrap" IsVisible="False" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" />
+      <Button x:Name="CreateButton" Content="Create server" Classes="accent" IsEnabled="False" Click="Create_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>

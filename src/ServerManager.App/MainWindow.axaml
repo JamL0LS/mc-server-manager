@@ -1,0 +1,94 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ServerManager.App"
+        x:Class="ServerManager.App.MainWindow"
+        x:DataType="local:MainViewModel"
+        Title="MC Server Manager" Width="1150" Height="720" MinWidth="820" MinHeight="500">
+  <Grid ColumnDefinitions="260,*">
+    <!-- Server list -->
+    <Border Grid.Column="0" Background="#1AFFFFFF" Padding="10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
+          <TextBlock Classes="h1" Text="Servers" />
+          <Button Content="+ New server" HorizontalAlignment="Stretch" Classes="accent" Click="NewServer_Click" />
+          <Button Content="Import existing folder" HorizontalAlignment="Stretch" Click="Import_Click" />
+        </StackPanel>
+        <ListBox ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:ServerViewModel">
+              <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                <Ellipse Width="10" Height="10" Fill="{Binding StatusBrush}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+
+    <!-- Empty state -->
+    <StackPanel Grid.Column="1" IsVisible="{Binding !HasSelection}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+      <TextBlock Classes="h1" Text="No servers yet" HorizontalAlignment="Center" />
+      <TextBlock Classes="muted" Text="Create a new server or import a folder you already have." />
+    </StackPanel>
+
+    <!-- Selected server -->
+    <Panel Grid.Column="1" IsVisible="{Binding HasSelection}">
+    <DockPanel Margin="16" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+        <StackPanel>
+          <TextBlock Classes="h1" Text="{Binding Name}" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Ellipse Width="10" Height="10" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding StatusText}" />
+            <TextBlock Classes="muted" Text="·" />
+            <TextBlock Classes="muted" Text="{Binding Summary}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Content="Start" Classes="accent" Command="{Binding StartCommand}" />
+          <Button Content="Stop" Command="{Binding StopCommand}" />
+          <Button Content="Restart" Command="{Binding RestartCommand}" />
+          <Button Content="Force stop" Command="{Binding KillCommand}" ToolTip.Tip="Kills the server without saving. Use only if it's stuck." />
+          <Button Content="Open folder" Command="{Binding OpenFolderCommand}" />
+          <Button Content="Remove" Click="Remove_Click" />
+        </StackPanel>
+      </Grid>
+
+      <Border DockPanel.Dock="Top" IsVisible="{Binding EulaNeeded}" Background="#33FFA500" CornerRadius="4" Padding="10" Margin="0,0,0,10">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock VerticalAlignment="Center" Text="This server needs the Minecraft EULA accepted before it can start." />
+          <HyperlinkButton Content="Read the EULA" NavigateUri="https://aka.ms/MinecraftEULA" />
+          <Button Content="I accept, start the server" Classes="accent" Command="{Binding AcceptEulaCommand}" />
+        </StackPanel>
+      </Border>
+
+      <Expander DockPanel.Dock="Top" Header="Run settings" Margin="0,0,0,10" HorizontalAlignment="Stretch">
+        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="4">
+          <TextBlock Grid.Row="0" Text="Memory (RAM)" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding UsesJava}" />
+          <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="{x:Static local:ServerViewModel.MaxMemorySlider}"
+                  Value="{Binding MemoryMb}" TickFrequency="512" IsSnapToTickEnabled="True" IsVisible="{Binding UsesJava}" />
+          <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding MemoryText}" Width="70" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding UsesJava}" />
+          <TextBlock Grid.Row="1" Text="Extra Java arguments" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
+          <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Text="{Binding ExtraJvmArgs}"
+                   Watermark="Optional, e.g. -XX:+UseG1GC" IsVisible="{Binding UsesJava}" />
+          <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0" IsChecked="{Binding AutoRestart}"
+                    Content="Restart automatically if the server crashes" />
+        </Grid>
+      </Expander>
+
+      <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
+        <TextBox Text="{Binding CommandText}" Watermark="Type a command (e.g. say hello, op Steve) and press Enter" KeyDown="Command_KeyDown" />
+        <Button Grid.Column="1" Content="Send" Margin="6,0,0,0" Command="{Binding SendCommand}" />
+        <Button Grid.Column="2" Content="Clear" Margin="6,0,0,0" Command="{Binding ClearConsoleCommand}" />
+      </Grid>
+
+      <TextBox x:Name="ConsoleBox" Classes="console" Text="{Binding ConsoleText}" IsReadOnly="True" AcceptsReturn="True"
+               TextWrapping="Wrap" VerticalContentAlignment="Top" Background="#E6000000" />
+    </DockPanel>
+    </Panel>
+  </Grid>
+</Window>

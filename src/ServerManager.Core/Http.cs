@@ -1,0 +1,55 @@
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+
+namespace ServerManager.Core;
+
+public static class Http
+{
+    public static readonly HttpClient Client = CreateClient();
+
+    static HttpClient CreateClient()
+    {
+        var c = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("MCServerManager/0.1");
+        return c;
+    }
+
+    public static async Task<JsonNode> GetJson(string url, CancellationToken ct = default) =>
+        JsonNode.Parse(await Client.GetStringAsync(url, ct))!;
+
+    /// <summary>Downloads to a temp file then moves into place, so a failed download never leaves a half file.</summary>
+    public static async Task Download(string url, string dest, IProgress<double>? progress = null,
+        string? sha1 = null, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        var tmp = dest + ".part";
+        using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
+        {
+            resp.EnsureSuccessStatusCode();
+            var total = resp.Content.Headers.ContentLength;
+            await using var src = await resp.Content.ReadAsStreamAsync(ct);
+            await using var dst = File.Create(tmp);
+            var buf = new byte[81920];
+            long done = 0;
+            int n;
+            while ((n = await src.ReadAsync(buf, ct)) > 0)
+            {
+                await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                done += n;
+                if (total > 0) progress?.Report((double)done / total.Value);
+            }
+        }
+        if (sha1 != null)
+        {
+            await using var f = File.OpenRead(tmp);
+            var hash = Convert.ToHexStringLower(await SHA1.HashDataAsync(f, ct));
+            if (!hash.Equals(sha1, StringComparison.OrdinalIgnoreCase))
+            {
+                f.Close();
+                File.Delete(tmp);
+                throw new IOException($"Download of {Path.GetFileName(dest)} was corrupted (checksum mismatch). Try again.");
+            }
+        }
+        File.Move(tmp, dest, true);
+    }
+}
