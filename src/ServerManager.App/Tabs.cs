@@ -673,18 +673,23 @@ public class AutomationTab : UserControl, IServerTab
 
         var kind = new ComboBox { ItemsSource = new[] { "Restart", "Broadcast", "Backup", "Command" }, SelectedIndex = 0, Width = 130 };
         var when = new ComboBox { ItemsSource = new[] { "Every day at", "Every (minutes)" }, SelectedIndex = 0, Width = 150 };
-        var time = new TextBox { Text = "04:00", Width = 80 };
+        var time = new TextBox { Text = "04:00", Width = 90 };
+        ToolTip.SetTip(time, "24-hour time (18:30), or 6:30 PM");
         var text2 = new TextBox { Watermark = "Message or command", Width = 260, IsVisible = false };
         var err = Ui.Muted("");
         kind.SelectionChanged += (_, _) => text2.IsVisible = kind.SelectedIndex is 1 or 3;
-        when.SelectionChanged += (_, _) => time.Text = when.SelectedIndex == 0 ? "04:00" : "60";
-        stack.Children.Add(Ui.Row(kind, when, time, text2, Ui.Btn("Add", () =>
+        var unit = new TextBlock { Text = "(24-hour)", Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
+        when.SelectionChanged += (_, _) => { time.Text = when.SelectedIndex == 0 ? "04:00" : "60"; unit.Text = when.SelectedIndex == 0 ? "(24-hour)" : "minutes"; };
+        stack.Children.Add(Ui.Row(kind, when, time, unit, text2, Ui.Btn("Add", () =>
         {
             var t = new ScheduledTask { Kind = (string)kind.SelectedItem!, Daily = when.SelectedIndex == 0, Text = text2.Text?.Trim() ?? "" };
             if (t.Daily)
             {
-                if (!TimeSpan.TryParse(time.Text, out var ts) || ts.TotalHours >= 24) { err.Text = "Use a 24-hour time like 04:00 or 18:30."; return; }
-                t.Time = ts.ToString(@"hh\:mm");
+                // 24-hour first; "6:30 PM" style also works.
+                var input = (time.Text ?? "").Trim();
+                if (TimeSpan.TryParse(input, out var ts) && ts.TotalHours < 24) t.Time = ts.ToString(@"hh\:mm");
+                else if (DateTime.TryParse(input, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.NoCurrentDateDefault, out var dt)) t.Time = dt.ToString("HH:mm");
+                else { err.Text = "Use a time like 18:30 (24-hour) or 6:30 PM."; return; }
             }
             else if (!int.TryParse(time.Text, out var m) || m < 1) { err.Text = "Enter how many minutes between runs."; return; }
             else t.EveryMinutes = m;
