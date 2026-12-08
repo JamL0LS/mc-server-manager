@@ -82,8 +82,15 @@ public class ShareTab : UserControl, IServerTab
         status.Text = "Looking for your router...";
         try
         {
-            var r = await Upnp.Find();
-            if (r == null) { status.Text = "No router answered. Turn on UPnP in your router's settings, or forward the port by hand."; return; }
+            var r = await PortMapper.Find();
+            if (r == null)
+            {
+                var gw = PortMapper.Adapters().FirstOrDefault(a => a.Gateway != null).Gateway;
+                status.Text = "Your router didn't answer, so it probably has UPnP turned off. " +
+                    (gw != null ? $"Open http://{gw} in a browser, sign in (the password is often on a sticker on the router), and turn on UPnP, " : "Turn on UPnP in your router's settings, ") +
+                    $"or add a port forward there: TCP port {port} to {Reach.LanIp()}. If you use a VPN, turn it off and try again.";
+                return;
+            }
             if (!open) { await r.Close(port); status.Text = $"Port {port} closed."; return; }
             await r.Open(port, $"Minecraft {_vm!.Name}");
             var outside = await r.ExternalIp();

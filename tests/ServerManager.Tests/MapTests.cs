@@ -76,3 +76,27 @@ public class MapTests
         Assert.Equal("§6Gold: yes", PropertiesFile.Load(f).Single().Value);
     }
 }
+
+public class NatPmpTests
+{
+    [Fact]
+    public void BuildsMapRequest()
+    {
+        Assert.Equal(new byte[] { 0, 2, 0, 0, 0x63, 0xDD, 0x63, 0xDD, 0, 0, 0x1C, 0x20 }, NatPmp.MapRequest(25565, 7200));
+    }
+
+    [Fact]
+    public async Task TalksToRouter()
+    {
+        // Fake router on loopback answering the external-address request.
+        using var fake = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 5351));
+        var serve = Task.Run(async () =>
+        {
+            var r = await fake.ReceiveAsync();
+            await fake.SendAsync(new byte[] { 0, 128, 0, 0, 0, 0, 0, 1, 203, 0, 113, 7 }, r.RemoteEndPoint);
+        });
+        var n = await NatPmp.Find(System.Net.IPAddress.Loopback, System.Net.IPAddress.Loopback);
+        Assert.NotNull(n);
+        await serve;
+    }
+}
