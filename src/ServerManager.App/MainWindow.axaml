@@ -153,7 +153,7 @@
         <TabItem Header="Console">
           <DockPanel>
             <Expander DockPanel.Dock="Top" Header="Run settings" Margin="0,0,0,10" HorizontalAlignment="Stretch">
-              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="4">
+              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" Margin="4">
                 <TextBlock Grid.Row="0" Text="Memory (RAM)" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding UsesJava}" />
                 <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="{x:Static local:ServerViewModel.MaxMemorySlider}"
                         Value="{Binding MemoryMb}" TickFrequency="512" IsSnapToTickEnabled="True" IsVisible="{Binding UsesJava}" />
@@ -161,7 +161,12 @@
                 <TextBlock Grid.Row="1" Text="Extra Java arguments" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
                 <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Text="{Binding ExtraJvmArgs}"
                          Watermark="Optional, e.g. -XX:+UseG1GC" IsVisible="{Binding UsesJava}" />
-                <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0" IsChecked="{Binding AutoRestart}"
+                <TextBlock Grid.Row="2" Text="Java version" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
+                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="10" Margin="0,8,0,0" IsVisible="{Binding UsesJava}">
+                  <ComboBox ItemsSource="{x:Static local:ServerViewModel.JavaVersions}" SelectedItem="{Binding JavaMajor}" Width="100" />
+                  <TextBlock Text="{Binding JavaHint}" Classes="muted" VerticalAlignment="Center" />
+                </StackPanel>
+                <CheckBox Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,0" IsChecked="{Binding AutoRestart}"
                           Content="Restart automatically if the server crashes" />
               </Grid>
             </Expander>

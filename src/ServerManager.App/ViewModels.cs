@@ -247,6 +247,16 @@ public partial class ServerViewModel : ObservableObject
         set { Entry.AutoRestart = value; OnPropertyChanged(); _save(); }
     }
 
+    // Versions Adoptium publishes; picking one downloads it on next start.
+    public static int[] JavaVersions { get; } = [8, 11, 17, 21, 25];
+    public string JavaHint => $"Recommended for {Entry.McVersion}: Java {Versions.GuessJava(Entry.McVersion)}";
+
+    public int JavaMajor
+    {
+        get => Entry.JavaMajor;
+        set { if (value == 0 || value == Entry.JavaMajor) return; Entry.JavaMajor = value; OnPropertyChanged(); _save(); }
+    }
+
     public string ExtraJvmArgs
     {
         get => Entry.ExtraJvmArgs;
