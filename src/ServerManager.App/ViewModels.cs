@@ -16,15 +16,20 @@ public partial class MainViewModel : ObservableObject
 
     public MainViewModel()
     {
-        foreach (var e in ServerRegistry.Load()) Servers.Add(new ServerViewModel(e, Save));
+        foreach (var e in ServerRegistry.Load()) Servers.Add(new ServerViewModel(e, Save, () => Servers));
         Selected = Servers.FirstOrDefault();
+        // Checks scheduled tasks twice a minute.
+        new DispatcherTimer(TimeSpan.FromSeconds(30), DispatcherPriority.Background, (_, _) =>
+        {
+            foreach (var s in Servers) s.RunDueTasks(DateTime.Now);
+        }).Start();
     }
 
     public void Save() => ServerRegistry.Save(Servers.Select(s => s.Entry));
 
     public void Add(ServerEntry e)
     {
-        var vm = new ServerViewModel(e, Save);
+        var vm = new ServerViewModel(e, Save, () => Servers);
         Servers.Add(vm);
         Selected = vm;
         Save();
@@ -48,22 +53,33 @@ public partial class ServerViewModel : ObservableObject
     public ServerEntry Entry { get; }
     public ServerProcess Process { get; }
     readonly Action _save;
-    readonly List<string> _lines = [];
     readonly List<string> _pending = [];
     readonly DispatcherTimer _flush;
+    readonly Func<IEnumerable<ServerViewModel>> _all;
+    DateTime _lastPoll;
+    bool _tickSupported = true;
+
+    public ObservableCollection<LogLine> Lines { get; } = [];
+    public ObservableCollection<double> MsptHistory { get; } = [];
+    [ObservableProperty] private string _tpsText = "";
+    [ObservableProperty] private string _lagWarning = "";
+    [ObservableProperty] private string _portConflict = "";
+    int _suggestedPort;
+    /// <summary>Raised on the UI thread when the server crashes, with the analysis.</summary>
+    public event Action<ServerViewModel, CrashResult>? Crashed;
 
     public static int MaxMemoryMb { get; } =
         Math.Max(2048, (int)(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1024 / 1024 / 512 * 512));
 
     public static double MaxMemorySlider => MaxMemoryMb;
 
-    [ObservableProperty] private string _consoleText = "";
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SendCommand))] private string _commandText = "";
 
-    public ServerViewModel(ServerEntry entry, Action save)
+    public ServerViewModel(ServerEntry entry, Action save, Func<IEnumerable<ServerViewModel>> all)
     {
         Entry = entry;
         _save = save;
+        _all = all;
         Process = new ServerProcess(entry);
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
@@ -77,7 +93,23 @@ public partial class ServerViewModel : ObservableObject
             RestartCommand.NotifyCanExecuteChanged();
             KillCommand.NotifyCanExecuteChanged();
             SendCommand.NotifyCanExecuteChanged();
+            if (Process.State == ServerState.Running) _ = Discord.Send(Entry.DiscordWebhook, $"🟢 **{Entry.Name}** is online.");
+            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); }
         });
+        Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
+        {
+            if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, $"🔴 **{Entry.Name}** stopped."); return; }
+            var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
+            _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
+            Crashed?.Invoke(this, r);
+        });
+        // Polls /tick query for the TPS graph; output is hidden from the console.
+        new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background, (_, _) =>
+        {
+            if (Process.State != ServerState.Running || !_tickSupported) return;
+            _lastPoll = DateTime.Now;
+            Process.Send("tick query", echo: false);
+        }).Start();
         // Batch console updates so a chatty server doesn't freeze the window.
         _flush = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => Flush());
         _flush.Start();
@@ -85,17 +117,43 @@ public partial class ServerViewModel : ObservableObject
 
     void Flush()
     {
+        List<string> batch;
         lock (_pending)
         {
             if (_pending.Count == 0) return;
-            _lines.AddRange(_pending);
+            batch = [.. _pending];
             _pending.Clear();
         }
-        if (_lines.Count > MaxLines) _lines.RemoveRange(0, _lines.Count - MaxLines);
-        ConsoleText = string.Join('\n', _lines);
+        var polling = DateTime.Now - _lastPoll < TimeSpan.FromSeconds(3);
+        foreach (var line in batch)
+        {
+            if (polling && (line.Contains("Unknown or incomplete command") || line.Contains("<--[HERE]")))
+            {
+                _tickSupported = false; // this Minecraft version has no /tick (before 1.20.3)
+                continue;
+            }
+            if (LogParse.Mspt(line) is { } mspt)
+            {
+                MsptHistory.Add(mspt);
+                if (MsptHistory.Count > 60) MsptHistory.RemoveAt(0);
+                TpsText = $"TPS {Math.Min(20, 1000 / Math.Max(mspt, 0.01)):0.0}  ·  MSPT {mspt:0.0} ms";
+                if (mspt > 50) LagWarning = $"⚠ Lagging at {DateTime.Now:t}: ticks take {mspt:0} ms (over 50 ms means the server can't keep up).";
+                continue;
+            }
+            if (polling && LogParse.IsTickQueryOutput(line)) continue;
+            if (LogParse.IsCantKeepUp(line)) LagWarning = $"⚠ Lag spike at {DateTime.Now:t}. The server fell behind.";
+            if (Entry.DiscordJoins)
+            {
+                if (LogParse.Joined(line) is { } j) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
+                else if (LogParse.Left(line) is { } l) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
+            }
+            Lines.Add(new LogLine(line, LogParse.Classify(line)));
+        }
+        while (Lines.Count > MaxLines) Lines.RemoveAt(0);
     }
 
     public void Refresh() => OnPropertyChanged(nameof(Summary));
+    public void SaveEntry() => _save();
     public bool CanChangeVersion => Entry.Type is ServerType.Vanilla or ServerType.Fabric or ServerType.NeoForge;
     public string Name => Entry.Name;
     public string Summary => Entry.Summary;
@@ -157,7 +215,78 @@ public partial class ServerViewModel : ObservableObject
             EulaNeeded = true;
             return;
         }
+        var port = Ports.ServerPort(Entry);
+        var other = _all().FirstOrDefault(s => s != this && !s.IsStopped && Ports.ServerPort(s.Entry) == port);
+        if (other != null || !Ports.IsFree(port))
+        {
+            var taken = _all().Where(s => s != this).Select(s => Ports.ServerPort(s.Entry));
+            _suggestedPort = Ports.NextFree(port, taken);
+            PortConflict = other != null
+                ? $"Port {port} is already used by \"{other.Name}\". Two servers can't share a port."
+                : $"Port {port} is already in use by another program.";
+            return;
+        }
+        PortConflict = "";
+        _tickSupported = true;
+        LagWarning = "";
         await Process.Start();
+    }
+
+    [RelayCommand]
+    async Task FixPort()
+    {
+        PropertiesFile.Save(Path.Combine(Entry.Folder, "server.properties"),
+            new Dictionary<string, string> { ["server-port"] = _suggestedPort.ToString() });
+        lock (_pending) _pending.Add($"[Manager] Changed this server's port to {_suggestedPort}. Friends connect with your-address:{_suggestedPort}.");
+        PortConflict = "";
+        await Start();
+    }
+
+    public string FixPortLabel => $"Use port {_suggestedPort} instead";
+    partial void OnPortConflictChanged(string value) => OnPropertyChanged(nameof(FixPortLabel));
+
+    readonly HashSet<ScheduledTask> _runningTasks = [];
+
+    public async void RunDueTasks(DateTime now)
+    {
+        foreach (var t in Entry.Schedules.Where(t => !_runningTasks.Contains(t) && t.IsDue(now)).ToList())
+        {
+            t.LastRun = now;
+            _save();
+            _runningTasks.Add(t);
+            try { await RunTask(t); }
+            catch (Exception ex) { lock (_pending) _pending.Add($"[Manager] Scheduled task failed: {ex.Message}"); }
+            finally { _runningTasks.Remove(t); }
+        }
+    }
+
+    async Task RunTask(ScheduledTask t)
+    {
+        var running = Process.State == ServerState.Running;
+        lock (_pending) _pending.Add($"[Manager] Scheduled: {t.Describe()}");
+        switch (t.Kind)
+        {
+            case "Broadcast" when running: Process.Send($"say {t.Text}"); break;
+            case "Command" when running: Process.Send(t.Text.TrimStart('/')); break;
+            case "Restart" when running:
+                Process.Send("say Server restarting in 1 minute");
+                await Task.Delay(TimeSpan.FromSeconds(50));
+                Process.Send("say Restarting in 10 seconds...");
+                await Task.Delay(TimeSpan.FromSeconds(10));
+                await Process.Restart();
+                break;
+            case "Backup":
+                if (running) { Process.Send("save-off"); Process.Send("save-all flush"); await Task.Delay(TimeSpan.FromSeconds(5)); }
+                try
+                {
+                    var file = await Backups.Create(Entry, "scheduled");
+                    lock (_pending) _pending.Add($"[Manager] Backup saved: {Path.GetFileName(file)}");
+                    // Keep the newest 10 scheduled backups so the disk doesn't fill up.
+                    foreach (var old in Directory.GetFiles(Backups.Dir(Entry), "scheduled-*.zip").OrderByDescending(f => f).Skip(10)) File.Delete(old);
+                }
+                finally { if (running) Process.Send("save-on"); }
+                break;
+        }
     }
 
     [ObservableProperty] private bool _eulaNeeded;
@@ -188,9 +317,5 @@ public partial class ServerViewModel : ObservableObject
         System.Diagnostics.Process.Start(new ProcessStartInfo(Entry.Folder) { UseShellExecute = true });
 
     [RelayCommand]
-    void ClearConsole()
-    {
-        _lines.Clear();
-        ConsoleText = "";
-    }
+    void ClearConsole() => Lines.Clear();
 }

@@ -91,9 +91,13 @@ public static class Modpacks
 
     public static string CurseForgeKey
     {
-        get => File.Exists(KeyFile) ? File.ReadAllText(KeyFile).Trim() : "";
-        set { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(KeyFile, value.Trim()); }
+        get => File.Exists(KeyFile) ? CleanKey(File.ReadAllText(KeyFile)) : "";
+        set { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(KeyFile, CleanKey(value)); }
     }
+
+    /// <summary>Strips spaces, line breaks and quotes that sneak in when copying the key from the console page.</summary>
+    public static string CleanKey(string key) =>
+        new(key.Where(c => !char.IsWhiteSpace(c) && c is not ('"' or '\'' or '\u200B' or '\uFEFF')).ToArray());
 
     static async Task<JsonNode> CfGet(string path)
     {
@@ -104,11 +108,18 @@ public static class Modpacks
     static async Task<JsonNode> CfSend(HttpRequestMessage req)
     {
         if (CurseForgeKey == "") throw new InvalidOperationException("Add your CurseForge API key first.");
-        req.Headers.Add("x-api-key", CurseForgeKey);
+        // TryAddWithoutValidation: send the key exactly as given ($ signs and all).
+        req.Headers.TryAddWithoutValidation("x-api-key", CurseForgeKey);
+        req.Headers.TryAddWithoutValidation("Accept", "application/json");
         using var resp = await Http.Client.SendAsync(req);
-        if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
-            throw new InvalidOperationException("CurseForge rejected the API key. Check it at console.curseforge.com.");
-        resp.EnsureSuccessStatusCode();
+        if (!resp.IsSuccessStatusCode)
+        {
+            var body = (await resp.Content.ReadAsStringAsync()).Trim();
+            var hint = body.Length > 160 ? body[..160] + "..." : body;
+            throw new InvalidOperationException(resp.StatusCode == System.Net.HttpStatusCode.Forbidden && !body.StartsWith('<')
+                ? $"CurseForge refused the key (403, {CurseForgeKey.Length} characters, starts \"{CurseForgeKey[..Math.Min(4, CurseForgeKey.Length)]}\"). A console key is 60 characters starting \"$2a$\". {hint}"
+                : $"CurseForge answered {(int)resp.StatusCode} {resp.ReasonPhrase}. {hint}");
+        }
         return JsonNode.Parse(await resp.Content.ReadAsStringAsync())!;
     }
 

@@ -407,3 +407,126 @@ public class PlayersTab : UserControl, IServerTab
         Load(vm);
     }
 }
+
+/// <summary>Old log files and crash reports, with the same filters as the console.</summary>
+public class LogsTab : UserControl, IServerTab
+{
+    readonly ComboBox _files = new() { MinWidth = 320 };
+    readonly LogView _view = new();
+    readonly TextBlock _analysis = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6) };
+    ServerViewModel? _vm;
+
+    public LogsTab()
+    {
+        _files.SelectionChanged += (_, _) => Show();
+        var analyse = Ui.Btn("Find crash cause", () =>
+        {
+            if (_vm == null || _files.SelectedItem is not string rel) return;
+            var text = string.Join('\n', LogParse.ReadLogFile(Path.Combine(_vm.Folder, rel)));
+            var r = CrashAnalyzer.AnalyzeText(text, Content_.ModsDir(_vm.Entry), rel);
+            _analysis.Text = "🔍 " + r.Summary;
+        }, true);
+        var top = new StackPanel { Children =
+        {
+            Ui.Row(_files, analyse, Ui.Btn("Open logs folder", () => { if (_vm != null) Ui.OpenFolder(Path.Combine(_vm.Folder, "logs")); })),
+            _analysis,
+        } };
+        var dock = new DockPanel();
+        DockPanel.SetDock(top, Dock.Top);
+        dock.Children.Add(top);
+        dock.Children.Add(_view);
+        Content = dock;
+    }
+
+    public void Load(ServerViewModel vm)
+    {
+        _vm = vm;
+        _analysis.Text = "";
+        var logs = Path.Combine(vm.Folder, "logs");
+        var crashes = Path.Combine(vm.Folder, "crash-reports");
+        var files = new List<string>();
+        if (Directory.Exists(crashes))
+            files.AddRange(Directory.GetFiles(crashes, "*.txt").OrderByDescending(File.GetLastWriteTime).Select(f => Path.GetRelativePath(vm.Folder, f)));
+        if (Directory.Exists(logs))
+            files.InsertRange(0, Directory.GetFiles(logs).Where(f => f.EndsWith(".log") || f.EndsWith(".log.gz"))
+                .OrderByDescending(File.GetLastWriteTime).Select(f => Path.GetRelativePath(vm.Folder, f)));
+        _files.ItemsSource = files;
+        _files.PlaceholderText = files.Count == 0 ? "No logs yet. Start the server once." : "";
+        _files.SelectedIndex = files.Count > 0 ? 0 : -1;
+        if (files.Count == 0) _view.SetSource(null);
+    }
+
+    void Show()
+    {
+        if (_vm == null || _files.SelectedItem is not string rel) return;
+        try { _view.SetLines(LogParse.ReadLogFile(Path.Combine(_vm.Folder, rel))); }
+        catch (IOException ex) { _analysis.Text = $"Couldn't read the file: {ex.Message}"; }
+    }
+}
+
+/// <summary>Scheduled tasks and the Discord webhook.</summary>
+public class AutomationTab : UserControl, IServerTab
+{
+    ServerViewModel? _vm;
+    Action? _save;
+
+    public void Load(ServerViewModel vm)
+    {
+        _vm = vm;
+        var e = vm.Entry;
+        _save = () => vm.SaveEntry();
+        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
+
+        stack.Children.Add(Ui.Heading("Scheduled tasks"));
+        stack.Children.Add(Ui.Muted("Restarts warn players a minute before. Backups go in the server's backups folder and only the newest 10 are kept. Times use this PC's clock, and the app must be open."));
+        if (e.Schedules.Count == 0) stack.Children.Add(Ui.Muted("No scheduled tasks yet."));
+        foreach (var t in e.Schedules.ToList())
+        {
+            var on = new CheckBox { IsChecked = t.Enabled, VerticalAlignment = VerticalAlignment.Center };
+            on.IsCheckedChanged += (_, _) => { t.Enabled = on.IsChecked == true; _save(); };
+            var text = new TextBlock { Text = t.Describe(), VerticalAlignment = VerticalAlignment.Center, Width = 420, TextWrapping = TextWrapping.Wrap };
+            stack.Children.Add(Ui.Row(on, text, Ui.Btn("Remove", () => { e.Schedules.Remove(t); _save(); Load(vm); })));
+        }
+
+        var kind = new ComboBox { ItemsSource = new[] { "Restart", "Broadcast", "Backup", "Command" }, SelectedIndex = 0, Width = 130 };
+        var when = new ComboBox { ItemsSource = new[] { "Every day at", "Every (minutes)" }, SelectedIndex = 0, Width = 150 };
+        var time = new TextBox { Text = "04:00", Width = 80 };
+        var text2 = new TextBox { Watermark = "Message or command", Width = 260, IsVisible = false };
+        var err = Ui.Muted("");
+        kind.SelectionChanged += (_, _) => text2.IsVisible = kind.SelectedIndex is 1 or 3;
+        when.SelectionChanged += (_, _) => time.Text = when.SelectedIndex == 0 ? "04:00" : "60";
+        stack.Children.Add(Ui.Row(kind, when, time, text2, Ui.Btn("Add", () =>
+        {
+            var t = new ScheduledTask { Kind = (string)kind.SelectedItem!, Daily = when.SelectedIndex == 0, Text = text2.Text?.Trim() ?? "" };
+            if (t.Daily)
+            {
+                if (!TimeSpan.TryParse(time.Text, out var ts) || ts.TotalHours >= 24) { err.Text = "Use a 24-hour time like 04:00 or 18:30."; return; }
+                t.Time = ts.ToString(@"hh\:mm");
+            }
+            else if (!int.TryParse(time.Text, out var m) || m < 1) { err.Text = "Enter how many minutes between runs."; return; }
+            else t.EveryMinutes = m;
+            if (t.Kind is "Broadcast" or "Command" && t.Text == "") { err.Text = "Type the message or command."; return; }
+            e.Schedules.Add(t); _save(); Load(vm);
+        }, true)));
+        stack.Children.Add(err);
+
+        stack.Children.Add(Ui.Heading("Discord"));
+        stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
+        var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
+        var status = Ui.Muted("");
+        status.VerticalAlignment = VerticalAlignment.Center;
+        stack.Children.Add(hook);
+        stack.Children.Add(joins);
+        stack.Children.Add(Ui.Row(
+            Ui.Btn("Save", () =>
+            {
+                var url = hook.Text?.Trim() ?? "";
+                if (url != "" && !url.StartsWith("https://")) { status.Text = "That doesn't look like a webhook link."; return; }
+                e.DiscordWebhook = url; e.DiscordJoins = joins.IsChecked == true; _save(); status.Text = "Saved.";
+            }, true),
+            Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
+            status));
+        Content = new ScrollViewer { Content = stack };
+    }
+}

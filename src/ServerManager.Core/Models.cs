@@ -17,6 +17,9 @@ public class ServerEntry
     public bool AutoRestart { get; set; } = true;
     public string ExtraJvmArgs { get; set; } = "";
     public bool Imported { get; set; }
+    public List<ScheduledTask> Schedules { get; set; } = [];
+    public string DiscordWebhook { get; set; } = "";
+    public bool DiscordJoins { get; set; } = true;
 
     public string Summary => Type switch
     {
@@ -24,4 +27,38 @@ public class ServerEntry
         ServerType.CustomJar => $"Custom jar {McVersion}".TrimEnd(),
         _ => $"{Type} {McVersion}",
     };
+}
+
+public class ScheduledTask
+{
+    public string Kind { get; set; } = "Restart";   // Restart, Broadcast, Backup, Command
+    public bool Daily { get; set; } = true;          // daily at Time, otherwise every EveryMinutes
+    public string Time { get; set; } = "04:00";
+    public int EveryMinutes { get; set; } = 60;
+    public string Text { get; set; } = "";           // broadcast message or command
+    public bool Enabled { get; set; } = true;
+    public DateTime LastRun { get; set; }
+
+    public string Describe() =>
+        (Kind switch
+        {
+            "Broadcast" => $"Broadcast \"{Text}\"",
+            "Command" => $"Run /{Text}",
+            "Backup" => "Back up the server",
+            _ => "Restart the server",
+        }) + (Daily ? $" every day at {Time}" : $" every {EveryMinutes} minutes");
+
+    /// <summary>True when the task should run now. A new task waits for its next slot.</summary>
+    public bool IsDue(DateTime now)
+    {
+        if (!Enabled) return false;
+        if (LastRun == default) { LastRun = now; return false; } // never fire the moment a task is created
+        if (Daily)
+        {
+            if (!TimeSpan.TryParse(Time, out var t)) return false;
+            var today = now.Date + t;
+            return now >= today && LastRun < today;
+        }
+        return now - LastRun >= TimeSpan.FromMinutes(Math.Max(1, EveryMinutes));
+    }
 }

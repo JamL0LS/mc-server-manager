@@ -13,22 +13,33 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        // Keep the console scrolled to the newest line.
-        ConsoleBox.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == TextBox.TextProperty) ConsoleBox.CaretIndex = ConsoleBox.Text?.Length ?? 0;
-        };
         Closing += OnClosing;
         DataContextChanged += (_, _) =>
         {
-            if (DataContext is MainViewModel vm)
-                vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Selected)) LoadTab(); };
+            if (DataContext is not MainViewModel vm) return;
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Selected)) { ShowConsole(); LoadTab(); } };
+            foreach (var s in vm.Servers) s.Crashed += OnCrash;
+            vm.Servers.CollectionChanged += (_, e) => { foreach (ServerViewModel s in e.NewItems ?? Array.Empty<ServerViewModel>()) s.Crashed += OnCrash; };
+            ShowConsole();
         };
     }
 
     void Tabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (e.Source == Tabs) LoadTab();
+    }
+
+    void ShowConsole()
+    {
+        ConsoleLog.SetSource(Vm.Selected?.Lines);
+        Spark.SetSource(Vm.Selected?.MsptHistory);
+    }
+
+    async void OnCrash(ServerViewModel s, CrashResult r)
+    {
+        var willRestart = s.Entry.AutoRestart ? "\n\nAuto-restart will try to start it again." : "";
+        var choice = await Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", "Show me the mods");
+        if (choice == 1) { Vm.Selected = s; Tabs.SelectedIndex = 2; }
     }
 
     // Tabs read files from disk, so they reload whenever they're shown.

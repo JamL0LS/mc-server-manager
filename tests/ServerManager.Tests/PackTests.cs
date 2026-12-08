@@ -52,6 +52,10 @@ public class PackTests : IDisposable
     }
 
     [Fact]
+    public void CleansPastedKey() =>
+        Assert.Equal("$2a$10$abc", Modpacks.CleanKey(" \"$2a$10$abc\"\r\n\u200B"));
+
+    [Fact]
     public async Task BackupSkipsOldBackups()
     {
         var e = new ServerEntry { Folder = Directory.CreateDirectory(Path.Combine(_dir, "srv")).FullName };

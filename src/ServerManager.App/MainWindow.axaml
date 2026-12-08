@@ -68,6 +68,13 @@
         </StackPanel>
       </Border>
 
+      <Border DockPanel.Dock="Top" IsVisible="{Binding PortConflict, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Background="#33FFA500" CornerRadius="4" Padding="10" Margin="0,0,0,10">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock VerticalAlignment="Center" Text="{Binding PortConflict}" />
+          <Button Content="{Binding FixPortLabel}" Classes="accent" Command="{Binding FixPortCommand}" />
+        </StackPanel>
+      </Border>
+
       <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" Padding="0,8,0,0">
         <TabItem Header="Console">
           <DockPanel>
@@ -91,13 +98,19 @@
               <Button Grid.Column="2" Content="Clear" Margin="6,0,0,0" Command="{Binding ClearConsoleCommand}" />
             </Grid>
 
-            <TextBox x:Name="ConsoleBox" Classes="console" Text="{Binding ConsoleText}" IsReadOnly="True" AcceptsReturn="True"
-                     TextWrapping="Wrap" VerticalContentAlignment="Top" Background="#1C130E" Foreground="#F3E5D0" />
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,240,*" Margin="0,0,0,8">
+              <TextBlock Text="{Binding TpsText}" VerticalAlignment="Center" Margin="0,0,10,0" MinWidth="10" />
+              <local:Sparkline Grid.Column="1" x:Name="Spark" Height="36" IsVisible="{Binding IsActive}" />
+              <TextBlock Grid.Column="2" Text="{Binding LagWarning}" Foreground="#F0B35A" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" />
+            </Grid>
+            <local:LogView x:Name="ConsoleLog" />
           </DockPanel>
         </TabItem>
         <TabItem Header="Settings"><local:SettingsTab x:Name="SettingsTab" /></TabItem>
         <TabItem Header="Mods"><local:ContentTab x:Name="ModsTab" IsModsTab="True" /></TabItem>
         <TabItem Header="Datapacks"><local:ContentTab x:Name="DatapacksTab" /></TabItem>
+        <TabItem Header="Logs"><local:LogsTab /></TabItem>
+        <TabItem Header="Automation"><local:AutomationTab /></TabItem>
         <TabItem Header="Mod configs"><local:ConfigTab x:Name="ConfigTab" /></TabItem>
         <TabItem Header="Players"><local:PlayersTab x:Name="PlayersTab" /></TabItem>
       </TabControl>

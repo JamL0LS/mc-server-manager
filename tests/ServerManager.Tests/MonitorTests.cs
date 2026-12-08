@@ -1,0 +1,85 @@
+using System.IO.Compression;
+using ServerManager.Core;
+
+namespace ServerManager.Tests;
+
+public class MonitorTests : IDisposable
+{
+    readonly string _dir = Directory.CreateTempSubdirectory("mcsm").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    [Theory]
+    [InlineData("[12:00:01] [Server thread/INFO]: Done (3.2s)!", LogLevel.Info)]
+    [InlineData("[12:00:01] [Server thread/WARN]: Can't keep up!", LogLevel.Warn)]
+    [InlineData("[12:00:01] [Server thread/ERROR]: oops", LogLevel.Error)]
+    [InlineData("[12:00:01] [Server thread/INFO]: <Steve> hello", LogLevel.Chat)]
+    [InlineData("[Manager] Starting", LogLevel.Manager)]
+    public void ClassifiesLines(string line, LogLevel level) => Assert.Equal(level, LogParse.Classify(line));
+
+    [Fact]
+    public void ParsesJoinsAndMspt()
+    {
+        Assert.Equal("Steve", LogParse.Joined("[12:00:01] [Server thread/INFO]: Steve joined the game"));
+        Assert.Equal("Alex_2", LogParse.Left("[12:00:01] [Server thread/INFO]: Alex_2 left the game"));
+        Assert.Null(LogParse.Joined("[12:00:01] [Server thread/INFO]: <Steve> Bob joined the game"));
+        Assert.Equal(3.25, LogParse.Mspt("[12:00:01] [Server thread/INFO]: Average time per tick: 3.25ms (Target: 50.0ms)"));
+    }
+
+    [Fact]
+    public void DailyTaskWaitsForNextSlot()
+    {
+        var t = new ScheduledTask { Daily = true, Time = "04:00" };
+        Assert.False(t.IsDue(new DateTime(2026, 1, 1, 15, 0, 0)));           // created mid-afternoon: don't fire now
+        Assert.False(t.IsDue(new DateTime(2026, 1, 2, 3, 59, 0)));
+        Assert.True(t.IsDue(new DateTime(2026, 1, 2, 4, 0, 30)));
+        t.LastRun = new DateTime(2026, 1, 2, 4, 0, 30);
+        Assert.False(t.IsDue(new DateTime(2026, 1, 2, 10, 0, 0)));
+    }
+
+    [Fact]
+    public void IntervalTask()
+    {
+        var t = new ScheduledTask { Daily = false, EveryMinutes = 30 };
+        var start = new DateTime(2026, 1, 1, 12, 0, 0);
+        Assert.False(t.IsDue(start));
+        Assert.False(t.IsDue(start.AddMinutes(29)));
+        Assert.True(t.IsDue(start.AddMinutes(30)));
+    }
+
+    string ModJar(string file, string name, string cls)
+    {
+        var mods = Directory.CreateDirectory(Path.Combine(_dir, "mods")).FullName;
+        using var zip = ZipFile.Open(Path.Combine(mods, file), ZipArchiveMode.Create);
+        using (var w = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open())) w.Write($$"""{"id":"x","name":"{{name}}","version":"1"}""");
+        zip.CreateEntry(cls);
+        return mods;
+    }
+
+    [Fact]
+    public void BlamesModFromStackTrace()
+    {
+        var mods = ModJar("badmod.jar", "Bad Mod", "com/example/badmod/Thing.class");
+        ModJar("good.jar", "Good Mod", "org/good/mod/Other.class");
+        var report = "Description: Ticking entity\njava.lang.NullPointerException: boom\n\tat com.example.badmod.Thing.tick(Thing.java:10)\n\tat net.minecraft.world.World.tick(World.java:1)\n";
+        var r = CrashAnalyzer.AnalyzeText(report, mods, null);
+        Assert.Equal("Bad Mod", r.SuspectMod);
+        Assert.Contains("Ticking entity", r.Summary);
+    }
+
+    [Fact]
+    public void SpotsClientOnlyMods()
+    {
+        var mods = ModJar("shaders.jar", "Fancy Shaders", "net/fancy/shaders/Render.class");
+        var report = "java.lang.RuntimeException: Attempted to load class net/minecraft/client/MinecraftClient for invalid dist DEDICATED_SERVER\n\tat net.fancy.shaders.Render.init(Render.java:5)\n";
+        var r = CrashAnalyzer.AnalyzeText(report, mods, null);
+        Assert.Equal("Fancy Shaders", r.SuspectMod);
+        Assert.Contains("client-only", r.Summary);
+    }
+
+    [Fact]
+    public void UsesNeoForgeSuspect()
+    {
+        var r = CrashAnalyzer.AnalyzeText("Suspected Mods: Create (create), Version: 6.0.0\n", _dir, null);
+        Assert.StartsWith("Create (create)", r.SuspectMod);
+    }
+}

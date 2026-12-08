@@ -11,6 +11,9 @@ public class ServerProcess
     public ServerState State { get; private set; }
     public event Action<string>? Output;
     public event Action? StateChanged;
+    /// <summary>Raised after the process exits: exit code, and whether the user asked it to stop.</summary>
+    public event Action<int, bool>? Exited;
+    public DateTime StartedAt { get; private set; }
 
     /// <summary>Resolves the java executable; swappable for tests.</summary>
     public Func<ServerEntry, Task<string?>> ResolveJava { get; set; } = async e =>
@@ -43,6 +46,7 @@ public class ServerProcess
             p.OutputDataReceived += (_, d) => OnLine(d.Data);
             p.ErrorDataReceived += (_, d) => OnLine(d.Data);
             p.Exited += (_, _) => _ = OnExited(p);
+            StartedAt = DateTime.Now;
             p.Start();
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
@@ -72,6 +76,7 @@ public class ServerProcess
         if (_proc == p) _proc = null;
         Emit($"[Manager] Server stopped (exit code {code}).");
         SetState(ServerState.Stopped);
+        Exited?.Invoke(code, _userStopped);
 
         if (_userStopped || !Entry.AutoRestart || code == 0) return;
         _crashes.RemoveAll(t => DateTime.UtcNow - t > TimeSpan.FromMinutes(10));
@@ -86,11 +91,11 @@ public class ServerProcess
         if (!_userStopped) await Start();
     }
 
-    public void Send(string command)
+    public void Send(string command, bool echo = true)
     {
         if (_proc is { HasExited: false } p)
         {
-            Emit($"> {command}");
+            if (echo) Emit($"> {command}");
             p.StandardInput.WriteLine(command);
             p.StandardInput.Flush();
         }
