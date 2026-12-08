@@ -18,8 +18,8 @@ public partial class MainViewModel : ObservableObject
     {
         foreach (var e in ServerRegistry.Load()) Servers.Add(new ServerViewModel(e, Save, () => Servers));
         Selected = Servers.FirstOrDefault();
-        // Checks scheduled tasks twice a minute.
-        new DispatcherTimer(TimeSpan.FromSeconds(30), DispatcherPriority.Background, (_, _) =>
+        // Checks scheduled tasks every second, so times with seconds run on the dot.
+        new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
         {
             foreach (var s in Servers) s.RunDueTasks(DateTime.Now);
         }).Start();

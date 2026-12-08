@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>MCServerManager</AssemblyName>
-    <Version>0.7.1</Version>
+    <Version>0.7.2</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <!-- Release build: one self-contained .exe (dotnet publish -c Release -r win-x64) -->

@@ -32,6 +32,10 @@ public class MonitorTests : IDisposable
         Assert.False(t.IsDue(new DateTime(2026, 1, 1, 15, 0, 0)));           // created mid-afternoon: don't fire now
         Assert.False(t.IsDue(new DateTime(2026, 1, 2, 3, 59, 0)));
         Assert.True(t.IsDue(new DateTime(2026, 1, 2, 4, 0, 30)));
+        var s = new ScheduledTask { Time = "04:00:55" };
+        s.IsDue(new DateTime(2026, 1, 1, 15, 0, 0));
+        Assert.False(s.IsDue(new DateTime(2026, 1, 2, 4, 0, 54)));
+        Assert.True(s.IsDue(new DateTime(2026, 1, 2, 4, 0, 55)));
         t.LastRun = new DateTime(2026, 1, 2, 4, 0, 30);
         Assert.False(t.IsDue(new DateTime(2026, 1, 2, 10, 0, 0)));
     }

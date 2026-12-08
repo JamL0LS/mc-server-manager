@@ -674,7 +674,7 @@ public class AutomationTab : UserControl, IServerTab
         var kind = new ComboBox { ItemsSource = new[] { "Restart", "Broadcast", "Backup", "Command" }, SelectedIndex = 0, Width = 130 };
         var when = new ComboBox { ItemsSource = new[] { "Every day at", "Every (minutes)" }, SelectedIndex = 0, Width = 150 };
         var time = new TextBox { Text = "04:00", Width = 90 };
-        ToolTip.SetTip(time, "24-hour time (18:30), or 6:30 PM");
+        ToolTip.SetTip(time, "24-hour time (18:30 or 18:30:15 with seconds), or 6:30 PM");
         var text2 = new TextBox { Watermark = "Message or command", Width = 260, IsVisible = false };
         var err = Ui.Muted("");
         kind.SelectionChanged += (_, _) => text2.IsVisible = kind.SelectedIndex is 1 or 3;
@@ -687,9 +687,9 @@ public class AutomationTab : UserControl, IServerTab
             {
                 // 24-hour first; "6:30 PM" style also works.
                 var input = (time.Text ?? "").Trim();
-                if (TimeSpan.TryParse(input, out var ts) && ts.TotalHours < 24) t.Time = ts.ToString(@"hh\:mm");
-                else if (DateTime.TryParse(input, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.NoCurrentDateDefault, out var dt)) t.Time = dt.ToString("HH:mm");
-                else { err.Text = "Use a time like 18:30 (24-hour) or 6:30 PM."; return; }
+                if (TimeSpan.TryParse(input, out var ts) && ts.TotalHours < 24) t.Time = ts.ToString(ts.Seconds > 0 ? @"hh\:mm\:ss" : @"hh\:mm");
+                else if (DateTime.TryParse(input, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.NoCurrentDateDefault, out var dt)) t.Time = dt.ToString(dt.Second > 0 ? "HH:mm:ss" : "HH:mm");
+                else { err.Text = "Use a time like 18:30 or 18:30:15 (24-hour), or 6:30 PM."; return; }
             }
             else if (!int.TryParse(time.Text, out var m) || m < 1) { err.Text = "Enter how many minutes between runs."; return; }
             else t.EveryMinutes = m;
