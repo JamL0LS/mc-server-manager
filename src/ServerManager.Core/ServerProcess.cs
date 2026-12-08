@@ -28,6 +28,18 @@ public class ServerProcess
 
     public ServerProcess(ServerEntry entry) => Entry = entry;
 
+    /// <summary>Total CPU time used and memory in use right now, or null when not running.</summary>
+    public (TimeSpan Cpu, long Ram)? Usage()
+    {
+        try
+        {
+            if (_proc is not { HasExited: false } p) return null;
+            p.Refresh();
+            return (p.TotalProcessorTime, p.WorkingSet64);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
     void SetState(ServerState s) { State = s; StateChanged?.Invoke(); }
     void Emit(string line) => Output?.Invoke(line);
 

@@ -51,6 +51,7 @@
             <TextBlock Text="{Binding StatusText}" />
             <TextBlock Classes="muted" Text="·" />
             <TextBlock Classes="muted" Text="{Binding Summary}" />
+            <TextBlock Classes="muted" Text="{Binding UsageText}" Margin="12,0,0,0" />
           </StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -113,10 +114,12 @@
         <TabItem Header="Settings"><local:SettingsTab x:Name="SettingsTab" /></TabItem>
         <TabItem Header="Mods"><local:ContentTab x:Name="ModsTab" IsModsTab="True" /></TabItem>
         <TabItem Header="Datapacks"><local:ContentTab x:Name="DatapacksTab" /></TabItem>
+        <TabItem Header="Worlds"><local:WorldsTab /></TabItem>
         <TabItem Header="Logs"><local:LogsTab /></TabItem>
         <TabItem Header="Automation"><local:AutomationTab /></TabItem>
         <TabItem Header="Mod configs"><local:ConfigTab x:Name="ConfigTab" /></TabItem>
         <TabItem Header="Players"><local:PlayersTab x:Name="PlayersTab" /></TabItem>
+        <TabItem Header="Share"><local:ShareTab /></TabItem>
       </TabControl>
     </DockPanel>
     </Panel>

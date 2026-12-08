@@ -34,12 +34,16 @@ public static class PropertiesFile
     }
 
     // Java properties escape ':' and '=' and backslashes; Minecraft writes motd etc. this way.
-    static string Unescape(string v) => Regex.Replace(v, @"\\(.)", m => m.Groups[1].Value switch
+    // Non-ASCII (like the § colour sign) is written as \uXXXX, the way Minecraft writes it.
+    static string Unescape(string v) => Regex.Replace(v, @"\\(u[0-9a-fA-F]{4}|.)", m => m.Groups[1].Value switch
     {
-        "n" => "\n", "t" => "\t", var c => c,
+        "n" => "\n", "t" => "\t",
+        var u when u.Length == 5 => ((char)Convert.ToInt32(u[1..], 16)).ToString(),
+        var c => c,
     });
 
-    static string Escape(string v) => v.Replace("\\", "\\\\").Replace(":", "\\:").Replace("=", "\\=").Replace("\n", "\\n");
+    static string Escape(string v) => string.Concat(v.Replace("\\", "\\\\").Replace(":", "\\:").Replace("=", "\\=").Replace("\n", "\\n")
+        .Select(c => c > 126 ? $"\\u{(int)c:x4}" : c.ToString()));
 }
 
 public record ContentItem(string FileName, string Name, string Version, bool Enabled)

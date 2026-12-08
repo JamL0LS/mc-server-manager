@@ -65,6 +65,8 @@ public partial class ServerViewModel : ObservableObject
     public ObservableCollection<string> OnlinePlayers { get; } = [];
     [ObservableProperty] private string _tpsText = "";
     [ObservableProperty] private string _lagWarning = "";
+    [ObservableProperty] private string _usageText = "";
+    (TimeSpan Cpu, DateTime At)? _lastUsage;
     [ObservableProperty] private string _portConflict = "";
     int _suggestedPort;
     /// <summary>Raised on the UI thread when the server crashes, with the analysis.</summary>
@@ -112,9 +114,22 @@ public partial class ServerViewModel : ObservableObject
             _lastPoll = DateTime.Now;
             Process.Send("tick query", echo: false);
         }).Start();
+        // Live CPU and RAM for the header.
+        new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) => UpdateUsage()).Start();
         // Batch console updates so a chatty server doesn't freeze the window.
         _flush = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => Flush());
         _flush.Start();
+    }
+
+    void UpdateUsage()
+    {
+        if (Process.Usage() is not { } u) { UsageText = ""; _lastUsage = null; return; }
+        var now = DateTime.Now;
+        var cpu = _lastUsage is { } last
+            ? (u.Cpu - last.Cpu).TotalMilliseconds / (now - last.At).TotalMilliseconds / Environment.ProcessorCount * 100
+            : 0;
+        _lastUsage = (u.Cpu, now);
+        UsageText = $"CPU {Math.Clamp(cpu, 0, 100):0}%  ·  RAM {u.Ram / 1073741824.0:0.0} GB";
     }
 
     void Flush()
