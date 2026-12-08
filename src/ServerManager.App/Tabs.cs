@@ -45,13 +45,34 @@ static class Ui
 
     public static Window Owner(Control c) => (Window)TopLevel.GetTopLevel(c)!;
 
-    /// <summary>A page scroller that keeps the previous page's scroll position, so reloading after a click doesn't jump to the top.</summary>
+    /// <summary>
+    /// A page scroller that keeps the previous page's scroll position, so reloading after a click doesn't jump to the top.
+    /// A long StackPanel page is shown through a virtualizing list, so rows off screen aren't laid out until you scroll to them.
+    /// </summary>
     public static ScrollViewer Scroll(Control owner, Control content)
     {
         var old = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(owner).OfType<ScrollViewer>().FirstOrDefault(v => Equals(v.Tag, PageTag));
+        if (content is StackPanel { Orientation: Orientation.Vertical } sp && sp.Children.Count > 40) // small pages are faster without it
+        {
+            var rows = sp.Children.ToList();
+            sp.Children.Clear();
+            var list = new ItemsControl
+            {
+                Margin = sp.Margin,
+                ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            };
+            foreach (var r in rows)
+            {
+                r.Margin = new Thickness(r.Margin.Left, r.Margin.Top, r.Margin.Right, r.Margin.Bottom + sp.Spacing);
+                list.Items.Add(r);
+            }
+            content = list;
+        }
         // Cap the width so long rows stay readable on wide windows.
-        var sv = new ScrollViewer { Content = new Border { Child = content, MaxWidth = 980, HorizontalAlignment = HorizontalAlignment.Left }, Tag = PageTag };
-        if (old is { Offset.Y: > 0 } )
+        var page = new Border { Child = content, HorizontalAlignment = HorizontalAlignment.Left };
+        var sv = new ScrollViewer { Content = page, Tag = PageTag };
+        sv.SizeChanged += (_, e) => page.Width = Math.Max(0, Math.Min(980, e.NewSize.Width - 18)); // fill the width, up to 980, leaving room for the scrollbar
+        if (old is { Offset.Y: > 0 })
         {
             var offset = old.Offset;
             void Restore(object? s, EventArgs e)
@@ -63,6 +84,13 @@ static class Ui
             sv.LayoutUpdated += Restore;
         }
         return sv;
+    }
+
+    /// <summary>Takes a reused control out of its old page (a panel, or a virtualized page list).</summary>
+    public static void Detach(Control c)
+    {
+        if (c.Parent is Panel p) p.Children.Remove(c);
+        else if (c.Parent is ItemsControl ic) ic.Items.Remove(c);
     }
 
     const string PageTag = "page";
@@ -328,26 +356,13 @@ public class ContentTab : UserControl, IServerTab
         _dir = IsModsTab ? Content_.ModsDir(e) : Content_.DatapacksDir(e);
         var items = IsModsTab ? Content_.ListMods(_dir) : Content_.ListDatapacks(_dir);
 
-        var list = new StackPanel { Spacing = 2 };
-        foreach (var item in items)
+        // Rows are made from a template, so only the ones on screen get built (big mod lists stay fast).
+        var list = new ItemsControl
         {
-            var cb = new CheckBox { IsChecked = item.Enabled, VerticalAlignment = VerticalAlignment.Center };
-            ToolTip.SetTip(cb, item.Enabled ? "On. Untick to turn it off without deleting it." : "Off. Tick to turn it back on.");
-            cb.IsCheckedChanged += (_, _) => Act(() => Content_.SetEnabled(_dir, item, cb.IsChecked == true));
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
-            {
-                new TextBlock { Text = item.Display, FontWeight = FontWeight.SemiBold, Opacity = item.Enabled ? 1 : 0.5 },
-                new TextBlock { Text = item.FileName, FontSize = 11, Opacity = 0.55 },
-            } };
-            var remove = Ui.Btn("Remove", () => _ = RemoveItem(item));
-            remove.HorizontalAlignment = HorizontalAlignment.Right;
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 2) };
-            row.Children.Add(cb);
-            Grid.SetColumn(text, 1); row.Children.Add(text);
-            Grid.SetColumn(remove, 2); row.Children.Add(remove);
-            list.Children.Add(new Border { Child = row, Padding = new Thickness(8, 4), CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#22FFFFFF")) });
-        }
-
+            ItemsSource = items,
+            ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ContentItem>((item, _) => item == null ? new Panel() : Row(item)),
+        };
         var what = IsModsTab ? "mods" : "datapacks";
         var top = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8), Children =
         {
@@ -360,13 +375,32 @@ public class ContentTab : UserControl, IServerTab
                 ? $"{items.Count} mod(s). Changes apply after a restart. Make sure each mod is for {e.Type} {e.McVersion}. "
                 : $"{items.Count} datapack(s) in the \"{Path.GetFileName(Content_.WorldDir(e))}\" world. Run /reload or restart to apply."),
         } };
-        if (items.Count == 0) list.Children.Add(Ui.Muted($"No {what} yet."));
 
         var dock = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         dock.Children.Add(top);
+        if (items.Count == 0) top.Children.Add(Ui.Muted($"No {what} yet."));
         dock.Children.Add(Ui.Scroll(this, list));
         Content = dock;
+    }
+
+    Control Row(ContentItem item)
+    {
+        var cb = new CheckBox { IsChecked = item.Enabled, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(cb, item.Enabled ? "On. Untick to turn it off without deleting it." : "Off. Tick to turn it back on.");
+        cb.IsCheckedChanged += (_, _) => Act(() => Content_.SetEnabled(_dir, item, cb.IsChecked == true));
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
+        {
+            new TextBlock { Text = item.Display, FontWeight = FontWeight.SemiBold, Opacity = item.Enabled ? 1 : 0.5 },
+            new TextBlock { Text = item.FileName, FontSize = 11, Opacity = 0.55 },
+        } };
+        var remove = Ui.Btn("Remove", () => _ = RemoveItem(item));
+        remove.HorizontalAlignment = HorizontalAlignment.Right;
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 2) };
+        row.Children.Add(cb);
+        Grid.SetColumn(text, 1); row.Children.Add(text);
+        Grid.SetColumn(remove, 2); row.Children.Add(remove);
+        return new Border { Child = row, Padding = new Thickness(8, 4), Margin = new Thickness(0, 0, 0, 2), CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#22FFFFFF")) };
     }
 
     void Act(Action a)
@@ -536,7 +570,7 @@ public class PlayersTab : UserControl, IServerTab
     {
         Watch(vm);
         _vm = vm;
-        (_online.Parent as Panel)?.Children.Remove(_online);
+        Ui.Detach(_online);
         var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
         ShowOnline();
         stack.Children.Add(_online);

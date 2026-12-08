@@ -208,9 +208,15 @@ public partial class ServerViewModel : ObservableObject
         get
         {
             var p = Path.Combine(Entry.Folder, "server-icon.png");
-            try { return File.Exists(p) ? new Avalonia.Media.Imaging.Bitmap(p) : null; } catch (Exception) { return null; }
+            var stamp = File.Exists(p) ? File.GetLastWriteTimeUtc(p) : default;
+            if (stamp == _iconStamp) return _icon; // decode once, not on every binding read
+            _iconStamp = stamp;
+            try { _icon = stamp == default ? null : new Avalonia.Media.Imaging.Bitmap(p); } catch (Exception) { _icon = null; }
+            return _icon;
         }
     }
+    Avalonia.Media.Imaging.Bitmap? _icon;
+    DateTime _iconStamp;
     public bool HasIcon => File.Exists(Path.Combine(Entry.Folder, "server-icon.png"));
     public void SaveEntry() => _save();
     public bool CanChangeVersion => Entry.Type is ServerType.Vanilla or ServerType.Fabric or ServerType.NeoForge;

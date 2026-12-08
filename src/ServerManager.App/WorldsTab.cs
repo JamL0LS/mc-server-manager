@@ -22,7 +22,7 @@ public class WorldsTab : UserControl, IServerTab
         if (!stopped) stack.Children.Add(Ui.Muted("Stop the server to switch, import, reset or restore. Backups and exports work while it runs."));
         _status.Text = vm.BusyText;
         IsEnabled = vm.BusyText == "";
-        (_status.Parent as Panel)?.Children.Remove(_status); // reused across reloads so messages survive them
+        Ui.Detach(_status); // reused across reloads so messages survive them
         stack.Children.Add(_status);
 
         // Worlds

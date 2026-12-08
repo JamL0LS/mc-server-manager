@@ -125,7 +125,18 @@ public static class Content
     }
 
     /// <summary>Name and version from fabric.mod.json or neoforge.mods.toml inside a mod jar.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, long, DateTime), (string?, string?)> InfoCache = new();
+
+    /// <summary>Name and version from the mod's metadata. Cached per file size and date, since opening every jar is slow.</summary>
     public static (string? name, string? version) ModInfo(string jar)
+    {
+        var fi = new FileInfo(jar);
+        if (!fi.Exists) return (null, null);
+        var key = (jar.EndsWith(Off) ? jar[..^Off.Length] : jar, fi.Length, fi.LastWriteTimeUtc);
+        return InfoCache.GetOrAdd(key, _ => ReadModInfo(jar));
+    }
+
+    static (string? name, string? version) ReadModInfo(string jar)
     {
         try
         {
