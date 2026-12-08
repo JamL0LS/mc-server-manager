@@ -3,7 +3,26 @@
              x:Class="ServerManager.App.App"
              RequestedThemeVariant="Dark">
   <Application.Styles>
-    <FluentTheme />
+    <!-- Coffee palette: dark roast backgrounds, cream text, caramel accent -->
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark"
+            Accent="#C08552" RegionColor="#2A1D15" ErrorText="#FF8A80"
+            AltHigh="#2A1D15" AltLow="#2A1D15" AltMedium="#2A1D15" AltMediumHigh="#2A1D15" AltMediumLow="#2A1D15"
+            BaseHigh="#F3E5D0" BaseLow="#5A4232" BaseMedium="#CDB79E" BaseMediumHigh="#E4D2BA" BaseMediumLow="#8C7462"
+            ChromeAltLow="#E4D2BA" ChromeBlackHigh="#000000" ChromeBlackLow="#E4D2BA" ChromeBlackMedium="#1C130E" ChromeBlackMediumLow="#2A1D15"
+            ChromeDisabledHigh="#5A4232" ChromeDisabledLow="#8C7462" ChromeGray="#A8907C" ChromeHigh="#A8907C"
+            ChromeLow="#33241A" ChromeMedium="#3E2C21" ChromeMediumLow="#4A3628" ChromeWhite="#FFFFFF"
+            ListLow="#3E2C21" ListMedium="#5A4232" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#2A1D15" />
+    </Style>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="MinHeight" Value="36" />
+    </Style>
     <Style Selector="TextBox.console">
       <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" />
       <Setter Property="FontSize" Value="12" />

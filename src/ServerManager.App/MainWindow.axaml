@@ -6,7 +6,7 @@
         Title="MC Server Manager" Width="1150" Height="720" MinWidth="820" MinHeight="500">
   <Grid ColumnDefinitions="260,*">
     <!-- Server list -->
-    <Border Grid.Column="0" Background="#1AFFFFFF" Padding="10">
+    <Border Grid.Column="0" Background="#33241A" Padding="10">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
           <TextBlock Classes="h1" Text="Servers" />
@@ -66,28 +66,39 @@
         </StackPanel>
       </Border>
 
-      <Expander DockPanel.Dock="Top" Header="Run settings" Margin="0,0,0,10" HorizontalAlignment="Stretch">
-        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="4">
-          <TextBlock Grid.Row="0" Text="Memory (RAM)" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding UsesJava}" />
-          <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="{x:Static local:ServerViewModel.MaxMemorySlider}"
-                  Value="{Binding MemoryMb}" TickFrequency="512" IsSnapToTickEnabled="True" IsVisible="{Binding UsesJava}" />
-          <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding MemoryText}" Width="70" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding UsesJava}" />
-          <TextBlock Grid.Row="1" Text="Extra Java arguments" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
-          <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Text="{Binding ExtraJvmArgs}"
-                   Watermark="Optional, e.g. -XX:+UseG1GC" IsVisible="{Binding UsesJava}" />
-          <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0" IsChecked="{Binding AutoRestart}"
-                    Content="Restart automatically if the server crashes" />
-        </Grid>
-      </Expander>
+      <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" Padding="0,8,0,0">
+        <TabItem Header="Console">
+          <DockPanel>
+            <Expander DockPanel.Dock="Top" Header="Run settings" Margin="0,0,0,10" HorizontalAlignment="Stretch">
+              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto" Margin="4">
+                <TextBlock Grid.Row="0" Text="Memory (RAM)" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding UsesJava}" />
+                <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="{x:Static local:ServerViewModel.MaxMemorySlider}"
+                        Value="{Binding MemoryMb}" TickFrequency="512" IsSnapToTickEnabled="True" IsVisible="{Binding UsesJava}" />
+                <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding MemoryText}" Width="70" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding UsesJava}" />
+                <TextBlock Grid.Row="1" Text="Extra Java arguments" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
+                <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Text="{Binding ExtraJvmArgs}"
+                         Watermark="Optional, e.g. -XX:+UseG1GC" IsVisible="{Binding UsesJava}" />
+                <CheckBox Grid.Row="2" Grid.ColumnSpan="3" Margin="0,8,0,0" IsChecked="{Binding AutoRestart}"
+                          Content="Restart automatically if the server crashes" />
+              </Grid>
+            </Expander>
 
-      <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
-        <TextBox Text="{Binding CommandText}" Watermark="Type a command (e.g. say hello, op Steve) and press Enter" KeyDown="Command_KeyDown" />
-        <Button Grid.Column="1" Content="Send" Margin="6,0,0,0" Command="{Binding SendCommand}" />
-        <Button Grid.Column="2" Content="Clear" Margin="6,0,0,0" Command="{Binding ClearConsoleCommand}" />
-      </Grid>
+            <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
+              <TextBox Text="{Binding CommandText}" Watermark="Type a command (e.g. say hello, op Steve) and press Enter" KeyDown="Command_KeyDown" />
+              <Button Grid.Column="1" Content="Send" Margin="6,0,0,0" Command="{Binding SendCommand}" />
+              <Button Grid.Column="2" Content="Clear" Margin="6,0,0,0" Command="{Binding ClearConsoleCommand}" />
+            </Grid>
 
-      <TextBox x:Name="ConsoleBox" Classes="console" Text="{Binding ConsoleText}" IsReadOnly="True" AcceptsReturn="True"
-               TextWrapping="Wrap" VerticalContentAlignment="Top" Background="#E6000000" />
+            <TextBox x:Name="ConsoleBox" Classes="console" Text="{Binding ConsoleText}" IsReadOnly="True" AcceptsReturn="True"
+                     TextWrapping="Wrap" VerticalContentAlignment="Top" Background="#1C130E" Foreground="#F3E5D0" />
+          </DockPanel>
+        </TabItem>
+        <TabItem Header="Settings"><local:SettingsTab x:Name="SettingsTab" /></TabItem>
+        <TabItem Header="Mods"><local:ContentTab x:Name="ModsTab" IsModsTab="True" /></TabItem>
+        <TabItem Header="Datapacks"><local:ContentTab x:Name="DatapacksTab" /></TabItem>
+        <TabItem Header="Mod configs"><local:ConfigTab x:Name="ConfigTab" /></TabItem>
+        <TabItem Header="Players"><local:PlayersTab x:Name="PlayersTab" /></TabItem>
+      </TabControl>
     </DockPanel>
     </Panel>
   </Grid>

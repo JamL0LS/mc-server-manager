@@ -1,0 +1,86 @@
+using System.IO.Compression;
+using ServerManager.Core;
+
+namespace ServerManager.Tests;
+
+public class FilesTests : IDisposable
+{
+    readonly string _dir = Directory.CreateTempSubdirectory("mcsm").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    [Fact]
+    public void PropertiesKeepCommentsAndOrder()
+    {
+        var p = Path.Combine(_dir, "server.properties");
+        File.WriteAllText(p, "#Minecraft server properties\nmotd=A \\: B\npvp=true\nlevel-name=world\n");
+        var props = PropertiesFile.Load(p);
+        Assert.Equal("A : B", props.Single(kv => kv.Key == "motd").Value);
+        PropertiesFile.Save(p, new Dictionary<string, string> { ["pvp"] = "false", ["motd"] = "Hi=there", ["new-key"] = "1" });
+        Assert.Equal(["#Minecraft server properties", "motd=Hi\\=there", "pvp=false", "level-name=world", "new-key=1"], File.ReadAllLines(p));
+        Assert.Equal("Hi=there", PropertiesFile.Load(p).First(kv => kv.Key == "motd").Value);
+    }
+
+    [Fact]
+    public void ModsListToggleRemove()
+    {
+        var mods = Directory.CreateDirectory(Path.Combine(_dir, "mods")).FullName;
+        using (var zip = ZipFile.Open(Path.Combine(mods, "lithium.jar"), ZipArchiveMode.Create))
+        using (var w = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open()))
+            w.Write("""{"id":"lithium","name":"Lithium","version":"0.15.0"}""");
+        using (var zip = ZipFile.Open(Path.Combine(mods, "neo.jar"), ZipArchiveMode.Create))
+        using (var w = new StreamWriter(zip.CreateEntry("META-INF/neoforge.mods.toml").Open()))
+            w.Write("[[mods]]\nmodId=\"jei\"\nversion=\"19.0.1\"\ndisplayName=\"Just Enough Items\"\n");
+        File.WriteAllText(Path.Combine(mods, "notes.txt"), "");
+
+        var list = Content.ListMods(mods);
+        Assert.Equal(["Just Enough Items  19.0.1", "Lithium  0.15.0"], list.Select(m => m.Display));
+
+        Content.SetEnabled(mods, list[1], false);
+        var off = Content.ListMods(mods).Single(m => m.Name == "Lithium");
+        Assert.False(off.Enabled);
+        Assert.Equal("lithium.jar.disabled", off.FileName);
+        Content.SetEnabled(mods, off, true);
+        Assert.True(File.Exists(Path.Combine(mods, "lithium.jar")));
+
+        Content.Remove(mods, Content.ListMods(mods)[0]);
+        Assert.Single(Content.ListMods(mods));
+    }
+
+    [Fact]
+    public void DatapacksUseLevelName()
+    {
+        File.WriteAllText(Path.Combine(_dir, "server.properties"), "level-name=survival\n");
+        var e = new ServerEntry { Folder = _dir };
+        var dp = Content.DatapacksDir(e);
+        Assert.Equal(Path.Combine(_dir, "survival", "datapacks"), dp);
+        Directory.CreateDirectory(Path.Combine(dp, "folderpack"));
+        File.WriteAllText(Path.Combine(dp, "folderpack", "pack.mcmeta"), "{}");
+        File.WriteAllText(Path.Combine(dp, "zippack.zip"), "");
+        Assert.Equal(["folderpack", "zippack"], Content.ListDatapacks(dp).Select(p => p.Name));
+        Content.SetEnabled(dp, Content.ListDatapacks(dp)[0], false);
+        Assert.False(Content.ListDatapacks(dp)[0].Enabled);
+    }
+
+    [Fact]
+    public void ListsConfigFiles()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "config", "sub"));
+        File.WriteAllText(Path.Combine(_dir, "config", "a.toml"), "");
+        File.WriteAllText(Path.Combine(_dir, "config", "sub", "b.json"), "");
+        File.WriteAllText(Path.Combine(_dir, "config", "c.bin"), "");
+        Assert.Equal([Path.Combine("config", "a.toml"), Path.Combine("config", "sub", "b.json")],
+            ConfigFiles.List(new ServerEntry { Folder = _dir }));
+    }
+
+    [Fact]
+    public void PlayerListsAddRemove()
+    {
+        var steve = new PlayerRef("Steve", "8667ba71-b85a-4004-af54-457a9734eed7");
+        PlayerLists.Add(_dir, "ops.json", steve);
+        PlayerLists.Add(_dir, "ops.json", steve);
+        Assert.Equal([steve], PlayerLists.Load(_dir, "ops.json"));
+        Assert.Contains("\"level\": 4", File.ReadAllText(Path.Combine(_dir, "ops.json")));
+        PlayerLists.Remove(_dir, "ops.json", steve);
+        Assert.Empty(PlayerLists.Load(_dir, "ops.json"));
+    }
+}

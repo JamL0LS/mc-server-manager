@@ -19,6 +19,22 @@ public partial class MainWindow : Window
             if (e.Property == TextBox.TextProperty) ConsoleBox.CaretIndex = ConsoleBox.Text?.Length ?? 0;
         };
         Closing += OnClosing;
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is MainViewModel vm)
+                vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Selected)) LoadTab(); };
+        };
+    }
+
+    void Tabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source == Tabs) LoadTab();
+    }
+
+    // Tabs read files from disk, so they reload whenever they're shown.
+    void LoadTab()
+    {
+        if (Vm.Selected is { } s && (Tabs.SelectedItem as TabItem)?.Content is IServerTab tab) tab.Load(s);
     }
 
     async void NewServer_Click(object? sender, RoutedEventArgs e)
