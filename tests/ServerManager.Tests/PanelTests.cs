@@ -36,3 +36,20 @@ public class PanelTests
         Assert.Equal("POST /x hi there tok", await resp.Content.ReadAsStringAsync());
     }
 }
+
+public class BackupProgressTests
+{
+    sealed class Last : IProgress<double> { public double V = -1; public void Report(double v) => V = v; }
+
+    [Fact]
+    public async Task ReportsUpToDone()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        File.WriteAllText(Path.Combine(dir, "a.txt"), new string('x', 5000));
+        File.WriteAllText(Path.Combine(dir, "b.txt"), "hi");
+        var p = new Last();
+        var zip = await Backups.Create(new ServerEntry { Folder = dir }, "t", pct: p);
+        Assert.True(File.Exists(zip));
+        Assert.Equal(1.0, p.V);
+    }
+}

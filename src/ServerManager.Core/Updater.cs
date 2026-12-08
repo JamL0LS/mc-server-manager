@@ -7,18 +7,22 @@ public static class Backups
     public static string Dir(ServerEntry e) => Path.Combine(e.Folder, "backups");
 
     /// <summary>Zips the whole server folder (minus old backups) into backups/label-date.zip.</summary>
-    public static async Task<string> Create(ServerEntry e, string label, IProgress<string>? status = null)
+    public static async Task<string> Create(ServerEntry e, string label, IProgress<string>? status = null, IProgress<double>? pct = null)
     {
         Directory.CreateDirectory(Dir(e));
         var dest = Path.Combine(Dir(e), $"{label}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
         status?.Report("Backing up the server...");
         await Task.Run(() =>
         {
+            var files = Directory.EnumerateFiles(e.Folder, "*", SearchOption.AllDirectories)
+                .Select(f => (Path: f, Rel: Path.GetRelativePath(e.Folder, f)))
+                .Where(f => !f.Rel.StartsWith("backups" + Path.DirectorySeparatorChar) && f.Rel != "session.lock" && !f.Rel.EndsWith(Path.DirectorySeparatorChar + "session.lock"))
+                .Select(f => (f.Path, f.Rel, Size: SafeSize(f.Path))).ToList();
+            var total = Math.Max(1, files.Sum(f => f.Size));
+            long done = 0;
             using var zip = ZipFile.Open(dest + ".part", ZipArchiveMode.Create);
-            foreach (var file in Directory.EnumerateFiles(e.Folder, "*", SearchOption.AllDirectories))
+            foreach (var (file, rel, size) in files)
             {
-                var rel = Path.GetRelativePath(e.Folder, file);
-                if (rel.StartsWith("backups" + Path.DirectorySeparatorChar) || rel == "session.lock" || rel.EndsWith(Path.DirectorySeparatorChar + "session.lock")) continue;
                 try
                 {
                     using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -26,11 +30,15 @@ public static class Backups
                     src.CopyTo(dst);
                 }
                 catch (IOException) { } // a file the running server holds locked; the rest still gets saved
+                done += size;
+                pct?.Report((double)done / total);
             }
         });
         File.Move(dest + ".part", dest);
         return dest;
     }
+
+    public static long SafeSize(string f) { try { return new FileInfo(f).Length; } catch (IOException) { return 0; } }
 }
 
 public record ModCheck(ContentItem Mod, string Status, ModVersion? Target, bool Works);

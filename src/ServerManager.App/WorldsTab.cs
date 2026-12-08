@@ -105,7 +105,7 @@ public class WorldsTab : UserControl, IServerTab
         var file = await Ui.Owner(this).StorageProvider.SaveFilePickerAsync(new()
         { Title = "Save world zip", SuggestedFileName = $"{world}.zip", DefaultExtension = "zip" });
         if (file?.TryGetLocalPath() is not { } path) return;
-        await Run("Zipping the world...", async () => { await Worlds.Export(_vm!.Entry, world, path); return $"Saved {Path.GetFileName(path)}."; });
+        await Run("Zipping the world...", async () => { await Worlds.Export(_vm!.Entry, world, path, _vm.BusyProgress()); return $"Saved {Path.GetFileName(path)}."; });
     }
 
     async Task Import()
@@ -133,7 +133,7 @@ public class WorldsTab : UserControl, IServerTab
     Task BackupNow() => Run("Backing up...", async () =>
     {
         if (!_vm!.IsStopped) { _vm.Process.Send("save-all flush", echo: false); await Task.Delay(3000); }
-        return $"Saved {Path.GetFileName(await Backups.Create(_vm.Entry, "manual"))}.";
+        return $"Saved {Path.GetFileName(await Backups.Create(_vm.Entry, "manual", pct: _vm.BusyProgress()))}.";
     });
 
     async Task Restore(FileInfo b)
@@ -143,7 +143,8 @@ public class WorldsTab : UserControl, IServerTab
                 "Restore", "Cancel") != 0) return;
         await Run("Restoring...", async () =>
         {
-            await BackupRestore.Restore(_vm!.Entry, b.FullName, new Progress<string>(s => _status.Text = s));
+            var vm = _vm!;
+            await BackupRestore.Restore(vm.Entry, b.FullName, new Progress<string>(s => { _status.Text = s; vm.BusyText = "⏳ " + s; }), vm.BusyProgress());
             return $"Restored {b.Name}.";
         });
     }

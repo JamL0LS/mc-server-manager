@@ -19,13 +19,18 @@ public static class Worlds
         PropertiesFile.Save(Props(e), new Dictionary<string, string> { ["level-name"] = name });
 
     /// <summary>Zips a world so it can be opened in singleplayer (level.dat at the top of the zip).</summary>
-    public static Task Export(ServerEntry e, string world, string zipPath) => Task.Run(() =>
+    public static Task Export(ServerEntry e, string world, string zipPath, IProgress<double>? pct = null) => Task.Run(() =>
     {
         var dir = Path.Combine(e.Folder, world);
         if (File.Exists(zipPath)) File.Delete(zipPath);
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-        foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+        var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+        var total = Math.Max(1, files.Sum(Backups.SafeSize));
+        long done = 0;
+        foreach (var file in files)
         {
+            done += Backups.SafeSize(file);
+            pct?.Report((double)done / total);
             var rel = Path.GetRelativePath(dir, file).Replace('\\', '/');
             if (rel == "session.lock") continue;
             using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -100,9 +105,10 @@ public static class BackupRestore
     /// Puts the server folder back to how it was in the backup. A "before-restore" backup is made first,
     /// so a restore can itself be undone. The backups folder is never touched.
     /// </summary>
-    public static async Task Restore(ServerEntry e, string zipPath, IProgress<string>? status = null)
+    public static async Task Restore(ServerEntry e, string zipPath, IProgress<string>? status = null, IProgress<double>? pct = null)
     {
-        await Backups.Create(e, "before-restore", status);
+        await Backups.Create(e, "before-restore", status, pct);
+        pct?.Report(0);
         status?.Report("Restoring...");
         await Task.Run(() =>
         {
@@ -110,8 +116,11 @@ public static class BackupRestore
             var backups = Path.GetFullPath(Backups.Dir(e));
             foreach (var f in Directory.EnumerateFiles(e.Folder, "*", SearchOption.AllDirectories).ToList())
                 if (!Path.GetFullPath(f).StartsWith(backups + Path.DirectorySeparatorChar)) File.Delete(f);
-            foreach (var entry in zip.Entries.Where(x => !x.FullName.EndsWith('/')))
+            var entries = zip.Entries.Where(x => !x.FullName.EndsWith('/')).ToList();
+            for (int i = 0; i < entries.Count; i++)
             {
+                var entry = entries[i];
+                pct?.Report((double)i / entries.Count);
                 var path = Modpacks.SafePath(e.Folder, entry.FullName);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 entry.ExtractToFile(path, true);

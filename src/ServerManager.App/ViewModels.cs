@@ -67,7 +67,11 @@ public partial class ServerViewModel : ObservableObject
     [ObservableProperty] private string _lagWarning = "";
     [ObservableProperty] private string _usageText = "";
     /// <summary>A long job (backup, restore, export) in progress, shown in the header from any tab.</summary>
-    [ObservableProperty] private string _busyText = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsBusy))] private string _busyText = "";
+    [ObservableProperty] private double _busyPercent;
+    public bool IsBusy => BusyText != "";
+    /// <summary>Progress reporter (0 to 1) that drives the header's progress bar. Create on the UI thread.</summary>
+    public IProgress<double> BusyProgress() { BusyPercent = 0; return new Progress<double>(p => BusyPercent = p * 100); }
 
     public void Log(string msg) { lock (_pending) _pending.Add($"[Manager] {msg}"); }
     (TimeSpan Cpu, DateTime At)? _lastUsage;
@@ -343,7 +347,10 @@ public partial class ServerViewModel : ObservableObject
                 if (running) { Process.Send("save-off"); Process.Send("save-all flush"); await Task.Delay(TimeSpan.FromSeconds(5)); }
                 try
                 {
-                    var file = await Backups.Create(Entry, "scheduled");
+                    BusyText = "⏳ Scheduled backup...";
+                    string file;
+                    try { file = await Backups.Create(Entry, "scheduled", pct: BusyProgress()); }
+                    finally { BusyText = ""; }
                     lock (_pending) _pending.Add($"[Manager] Backup saved: {Path.GetFileName(file)}");
                     // Keep the newest 10 scheduled backups so the disk doesn't fill up.
                     foreach (var old in Directory.GetFiles(Backups.Dir(Entry), "scheduled-*.zip").OrderByDescending(f => f).Skip(10)) File.Delete(old);
