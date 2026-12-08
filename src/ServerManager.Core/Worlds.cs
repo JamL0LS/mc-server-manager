@@ -66,7 +66,8 @@ public static class Worlds
     {
         var world = Content.WorldDir(e);
         var paper = dim == "DIM-1" ? $"{world}_nether" : $"{world}_the_end";
-        return new[] { Path.Combine(world, dim), paper }.Where(Directory.Exists).ToList();
+        var modern = Path.Combine(world, "dimensions", "minecraft", dim == "DIM-1" ? "the_nether" : "the_end"); // 26.1+
+        return new[] { Path.Combine(world, dim), paper, modern }.Where(Directory.Exists).ToList();
     }
 
     /// <summary>Zips the Nether (DIM-1) or End (DIM1) into backups/ and deletes it, so the server makes a fresh one.</summary>

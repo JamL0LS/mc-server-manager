@@ -190,7 +190,11 @@ public class ShareTab : UserControl, IServerTab
         // Preview, drawn like the multiplayer list.
         var icon = new Image { Width = 64, Height = 64 };
         RenderOptions.SetBitmapInterpolationMode(icon, BitmapInterpolationMode.None);
-        void LoadIcon() { try { icon.Source = File.Exists(iconPath) ? new Bitmap(iconPath) : null; } catch (Exception) { icon.Source = null; } }
+        void LoadIcon()
+        {
+            try { icon.Source = File.Exists(iconPath) ? new Bitmap(iconPath) : null; } catch (Exception) { icon.Source = null; }
+            _vm!.Refresh(); // sidebar and header show the icon too
+        }
         LoadIcon();
         var motdView = new TextBlock { FontFamily = new FontFamily("Consolas, Courier New, monospace"), TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
         var preview = new Border

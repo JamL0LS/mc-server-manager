@@ -161,8 +161,22 @@ public class WorldsTab : UserControl, IServerTab
             info.Text = "Drawing...";
             try
             {
-                var r = await Task.Run(() => WorldMap.Render(Content_.WorldDir(e), radius));
-                if (r.Chunks == 0) { info.Text = "Nothing to draw yet. Start the server once to generate the world (maps need Minecraft 1.18 or newer)."; return; }
+                if (_vm!.Process.State == ServerState.Running)
+                {
+                    info.Text = "Saving the world first...";
+                    _vm.Process.Send("save-all flush", echo: false); // chunks only reach the disk on save
+                    await Task.Delay(3000);
+                    info.Text = "Drawing...";
+                }
+                var world = Content_.WorldDir(e);
+                var r = await Task.Run(() => WorldMap.Render(world, radius));
+                if (r.Chunks == 0)
+                {
+                    info.Text = r.Regions == 0
+                        ? $"No map data in {WorldMap.RegionDir(world)} yet. Minecraft writes it when the world saves (every 5 minutes, or when the server stops)."
+                        : $"Found {r.Regions} region file(s) but couldn't draw any chunks" + (r.Skipped != "" ? $": {r.Skipped}." : ". Try a bigger size.");
+                    return;
+                }
                 var bmp = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(r.Size, r.Size), new Vector(96, 96),
                     Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
                 using (var fb = bmp.Lock())
@@ -170,7 +184,8 @@ public class WorldsTab : UserControl, IServerTab
                         System.Runtime.InteropServices.Marshal.Copy((int[])(object)r.Pixels, y * r.Size, fb.Address + y * fb.RowBytes, r.Size);
                 img.Source = bmp;
                 frame.IsVisible = true;
-                info.Text = $"{r.Chunks:N0} chunks, from {r.MinX:N0}, {r.MinZ:N0} to {-r.MinX:N0}, {-r.MinZ:N0}. North is up.";
+                info.Text = $"{r.Chunks:N0} chunks, from {r.MinX:N0}, {r.MinZ:N0} to {-r.MinX:N0}, {-r.MinZ:N0}. North is up." +
+                            (r.Skipped != "" ? $" Skipped: {r.Skipped}." : "");
             }
             catch (Exception ex) { info.Text = $"Couldn't draw the map: {ex.Message}"; }
             finally { draw!.IsEnabled = true; }

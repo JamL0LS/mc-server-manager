@@ -90,6 +90,7 @@ public partial class ServerViewModel : ObservableObject
         {
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(StatusBrush));
+            OnPropertyChanged(nameof(StatusBg));
             OnPropertyChanged(nameof(IsStopped));
             OnPropertyChanged(nameof(IsActive));
             StartCommand.NotifyCanExecuteChanged();
@@ -174,7 +175,31 @@ public partial class ServerViewModel : ObservableObject
         while (Lines.Count > MaxLines) Lines.RemoveAt(0);
     }
 
-    public void Refresh() => OnPropertyChanged(nameof(Summary));
+    public void Refresh()
+    {
+        OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(Icon));
+        OnPropertyChanged(nameof(HasIcon));
+    }
+
+    public bool HasMods => Entry.Type is not (ServerType.Vanilla or ServerType.Calcite);
+    public string TypeLetter => Entry.Type switch { ServerType.CustomJar => "J", var t => t.ToString()[..1] };
+    public IBrush TypeBrush => new SolidColorBrush(Color.Parse(Entry.Type switch
+    {
+        ServerType.Vanilla => "#6FAE4A", ServerType.Fabric => "#C9A26B", ServerType.NeoForge => "#D9773F",
+        ServerType.Calcite => "#6FA8C9", _ => "#8C7462",
+    }));
+
+    /// <summary>The server's own server-icon.png, if it has one.</summary>
+    public Avalonia.Media.Imaging.Bitmap? Icon
+    {
+        get
+        {
+            var p = Path.Combine(Entry.Folder, "server-icon.png");
+            try { return File.Exists(p) ? new Avalonia.Media.Imaging.Bitmap(p) : null; } catch (Exception) { return null; }
+        }
+    }
+    public bool HasIcon => File.Exists(Path.Combine(Entry.Folder, "server-icon.png"));
     public void SaveEntry() => _save();
     public bool CanChangeVersion => Entry.Type is ServerType.Vanilla or ServerType.Fabric or ServerType.NeoForge;
     public string Name => Entry.Name;
@@ -190,6 +215,8 @@ public partial class ServerViewModel : ObservableObject
         ServerState.Stopping => "Stopping",
         _ => "Stopped",
     };
+
+    public IBrush StatusBg => new SolidColorBrush(((ISolidColorBrush)StatusBrush).Color, 0.18);
 
     public IBrush StatusBrush => Process.State switch
     {

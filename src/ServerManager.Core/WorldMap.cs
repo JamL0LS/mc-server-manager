@@ -54,15 +54,16 @@ public static class Nbt
 /// <summary>Top-down map of the Overworld from its region files (Minecraft 1.18+ chunk format).</summary>
 public static class WorldMap
 {
-    public record Result(uint[] Pixels, int Size, int Chunks, int MinX, int MinZ);
+    public record Result(uint[] Pixels, int Size, int Chunks, int MinX, int MinZ, int Regions = 0, string Skipped = "");
 
     /// <summary>Renders blocks from -radius to +radius around 0,0 at one pixel per block (ARGB, unseen land transparent).</summary>
     public static Result Render(string worldDir, int radius)
     {
         var size = radius * 2;
         var px = new uint[size * size];
-        int drawn = 0;
-        var regionDir = Path.Combine(worldDir, "region");
+        int drawn = 0, regions = 0;
+        var skipped = new Dictionary<string, int>();
+        var regionDir = RegionDir(worldDir);
         int r0 = Math.DivRem(-radius, 512, out _) - 1, r1 = (radius - 1) / 512;
         for (int rx = r0; rx <= r1; rx++)
             for (int rz = r0; rz <= r1; rz++)
@@ -72,37 +73,51 @@ public static class WorldMap
                 byte[] data;
                 try { data = File.ReadAllBytes(file); } catch (IOException) { continue; }
                 if (data.Length < 8192) continue;
+                regions++;
                 for (int i = 0; i < 1024; i++)
                 {
                     int cx = rx * 32 + i % 32, cz = rz * 32 + i / 32;
                     int bx = cx * 16 + radius, bz = cz * 16 + radius; // pixel of the chunk's corner
                     if (bx < 0 || bz < 0 || bx >= size || bz >= size) continue;
-                    try { if (DrawChunk(data, i, px, size, bx, bz)) drawn++; }
-                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or InvalidCastException or IndexOutOfRangeException or KeyNotFoundException) { }
+                    string? why;
+                    try { why = DrawChunk(data, i, px, size, bx, bz); }
+                    catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or InvalidCastException or IndexOutOfRangeException or KeyNotFoundException or FormatException)
+                    { why = $"unreadable ({ex.Message})"; }
+                    if (why == null) drawn++;
+                    else if (why != "") skipped[why] = skipped.GetValueOrDefault(why) + 1;
                 }
             }
-        return new Result(px, size, drawn, -radius, -radius);
+        return new Result(px, size, drawn, -radius, -radius, regions,
+            string.Join(", ", skipped.OrderByDescending(k => k.Value).Take(3).Select(k => $"{k.Value} {k.Key}")));
     }
 
-    static bool DrawChunk(byte[] region, int index, uint[] px, int size, int bx, int bz)
+    /// <summary>Minecraft 26.1+ keeps the Overworld in dimensions/minecraft/overworld; older versions at the world's top level.</summary>
+    public static string RegionDir(string worldDir)
+    {
+        var modern = Path.Combine(worldDir, "dimensions", "minecraft", "overworld", "region");
+        return Directory.Exists(modern) ? modern : Path.Combine(worldDir, "region");
+    }
+
+    /// <summary>Null if drawn, "" for an empty slot, otherwise why the chunk was skipped.</summary>
+    static string? DrawChunk(byte[] region, int index, uint[] px, int size, int bx, int bz)
     {
         int loc = BinaryPrimitives.ReadInt32BigEndian(region.AsSpan(index * 4));
         int offset = (loc >> 8) * 4096;
-        if (offset == 0 || offset + 5 > region.Length) return false;
+        if (offset == 0 || offset + 5 > region.Length) return "";
         int len = BinaryPrimitives.ReadInt32BigEndian(region.AsSpan(offset));
         byte kind = region[offset + 4];
-        if (len <= 1 || offset + 4 + len > region.Length) return false;
+        if (len <= 1 || offset + 4 + len > region.Length) return "";
         using var raw = new MemoryStream(region, offset + 5, len - 1);
         using Stream s = kind switch
         {
             2 => new ZLibStream(raw, CompressionMode.Decompress),
             1 => new GZipStream(raw, CompressionMode.Decompress),
             3 => raw,
-            _ => throw new InvalidDataException("Unsupported chunk compression."),
+            _ => throw new InvalidDataException(kind == 4 ? "LZ4 compression; set region-file-compression=deflate" : $"compression type {kind}"),
         };
         var chunk = Nbt.Read(new BufferedStream(s));
-        if (chunk.ContainsKey("Level")) return false; // pre-1.18 world: different layout
-        if (chunk.TryGetValue("Status", out var st) && st is string status && status != "minecraft:full" && status != "full") return false;
+        if (chunk.ContainsKey("Level")) return "from before 1.18";
+        if (chunk.TryGetValue("Status", out var st) && st is string status && status != "minecraft:full" && status != "full") return "";
         var heightmaps = (Dictionary<string, object>)chunk["Heightmaps"];
         var hm = (long[])(heightmaps.GetValueOrDefault("MOTION_BLOCKING") ?? heightmaps["WORLD_SURFACE"]);
         int minY = chunk.TryGetValue("yPos", out var yp) ? Convert.ToInt32(yp) * 16 : -64;
@@ -130,7 +145,7 @@ public static class WorldMap
                 double shade = y > north ? 1.12 : y < north ? 0.82 : 1.0;
                 px[(bz + z) * size + bx + x] = Shade(ColorOf(name), shade);
             }
-        return true;
+        return null;
     }
 
     /// <summary>Reads entry i from a long array packed with `bits` bits per entry (entries don't span longs, 1.16+).</summary>

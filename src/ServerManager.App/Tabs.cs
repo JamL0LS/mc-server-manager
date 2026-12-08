@@ -18,7 +18,9 @@ public interface IServerTab
 static class Ui
 {
     public static TextBlock Muted(string text) => new() { Text = text, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
-    public static TextBlock Heading(string text) => new() { Text = text, FontSize = 16, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 12, 0, 4) };
+    static readonly IBrush Caramel = new SolidColorBrush(Color.Parse("#D9A26E"));
+    public static TextBlock Heading(string text) => new()
+    { Text = text, FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Caramel, Margin = new Thickness(0, 18, 0, 2) };
 
     public static Button Btn(string text, Action onClick, bool accent = false)
     {
@@ -47,7 +49,8 @@ static class Ui
     public static ScrollViewer Scroll(Control owner, Control content)
     {
         var old = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(owner).OfType<ScrollViewer>().FirstOrDefault(v => Equals(v.Tag, PageTag));
-        var sv = new ScrollViewer { Content = content, Tag = PageTag };
+        // Cap the width so long rows stay readable on wide windows.
+        var sv = new ScrollViewer { Content = new Border { Child = content, MaxWidth = 980, HorizontalAlignment = HorizontalAlignment.Left }, Tag = PageTag };
         if (old is { Offset.Y: > 0 } )
         {
             var offset = old.Offset;

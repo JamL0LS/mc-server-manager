@@ -56,6 +56,12 @@ public class MapTests
         Assert.Equal(1, r.Chunks);
         Assert.Equal(0xFF3F76E4u, r.Pixels[32 * 64 + 32]); // block 0,0 is water
         Assert.Equal(0u, r.Pixels[0]); // -32,-32 not generated
+
+        // 26.1+ layout
+        var modern = Path.Combine(world, "dimensions", "minecraft", "overworld");
+        Directory.CreateDirectory(modern);
+        Directory.Move(Path.Combine(world, "region"), Path.Combine(modern, "region"));
+        Assert.Equal(1, WorldMap.Render(world, 32).Chunks);
     }
 
     [Fact]

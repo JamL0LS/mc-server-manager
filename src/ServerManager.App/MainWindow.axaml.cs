@@ -23,7 +23,12 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;
-            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Selected)) { ShowConsole(); LoadTab(); } };
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Selected))
+            {
+                // Mods and Configs are hidden for Vanilla and Calcite; don't leave one of them open.
+                if (Tabs.SelectedItem is TabItem { IsVisible: false }) Tabs.SelectedIndex = 0;
+                ShowConsole(); LoadTab();
+            } };
             foreach (var s in vm.Servers) s.Crashed += OnCrash;
             vm.Servers.CollectionChanged += (_, e) => { foreach (ServerViewModel s in e.NewItems ?? Array.Empty<ServerViewModel>()) s.Crashed += OnCrash; };
             ShowConsole();
@@ -86,7 +91,7 @@ public partial class MainWindow : Window
     {
         var willRestart = s.Entry.AutoRestart ? "\n\nAuto-restart will try to start it again." : "";
         var choice = await Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", "Show me the mods");
-        if (choice == 1) { Vm.Selected = s; Tabs.SelectedIndex = 2; }
+        if (choice == 1) { Vm.Selected = s; Tabs.SelectedItem = ModsItem; }
     }
 
     // Tabs read files from disk, so they reload whenever they're shown.
