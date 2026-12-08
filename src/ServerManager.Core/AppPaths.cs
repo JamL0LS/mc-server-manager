@@ -59,4 +59,5 @@ public static class ServerRegistry
 // Source-generated so the trimmed .exe can still read and write the server list.
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(List<ServerEntry>))]
+[JsonSerializable(typeof(PanelSettings))]
 internal partial class RegistryJson : JsonSerializerContext;

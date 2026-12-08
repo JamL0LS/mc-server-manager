@@ -71,7 +71,7 @@ public class WorldsTab : UserControl, IServerTab
         stack.Children.Add(Ui.Heading("Map"));
         stack.Children.Add(MapSection(e));
 
-        Content = new ScrollViewer { Content = stack };
+        Content = Ui.Scroll(this, stack);
     }
 
     static Button Btn(string text, Action a, bool enabled)

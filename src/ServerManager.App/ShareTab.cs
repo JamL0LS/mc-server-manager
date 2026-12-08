@@ -28,8 +28,7 @@ public class ShareTab : UserControl, IServerTab
         var publicText = new TextBlock { Text = _publicIp ?? "Looking up...", VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(AddressRow("Same Wi-Fi / home network:", Addr(lan, port)));
         stack.Children.Add(AddressRow("This PC:", Addr("localhost", port)));
-        var publicRow = Ui.Row(Label("From the internet:"), publicText);
-        stack.Children.Add(publicRow);
+        stack.Children.Add(Ui.Row(Label("Public IP:"), publicText));
         if (_publicIp == null)
             _ = Task.Run(Reach.PublicIp).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
@@ -37,14 +36,23 @@ public class ShareTab : UserControl, IServerTab
                 publicText.Text = _publicIp == null ? "Couldn't look it up (offline?)" : Addr(_publicIp, port);
             }));
         else publicText.Text = Addr(_publicIp, port);
-        stack.Children.Add(Ui.Muted("Friends outside your home need the port forwarded on your router (below) and the internet address."));
+
+        // Domain
+        if (e.Domain == "") e.Domain = _domainGuess(vm);
+        var domain = new TextBox { Text = e.Domain, Watermark = "e.g. play.example.com", Width = 260 };
+        var domainStatus = Ui.Muted("");
+        stack.Children.Add(Ui.Row(Label("Your domain (optional):"), domain, Ui.Btn("Save", () => _ = SaveDomain(domain, domainStatus))));
+        stack.Children.Add(domainStatus);
+        stack.Children.Add(Ui.Muted("If you have a domain pointing at your home, it's used in invites and the outside check instead of the IP."));
+        if (e.Domain != "") _ = CheckDns(e.Domain, domainStatus);
+        stack.Children.Add(Ui.Muted("Friends outside your home need the port forwarded on your router (below)."));
         var inviteStatus = Ui.Muted("");
         stack.Children.Add(Ui.Row(Ui.Btn("Copy invite", async () =>
         {
             var motd = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).FirstOrDefault(kv => kv.Key == "motd").Value ?? "";
             var plainMotd = string.Concat(Motd.Parse(motd).Select(p => p.Text));
             var text = $"Join my Minecraft server{(plainMotd == "" ? "" : $" \"{plainMotd}\"")}!\n" +
-                       $"Address: {(_publicIp != null ? Addr(_publicIp, port) : "(ask me)")}\n" +
+                       $"Address: {(Shared() is { } host ? Addr(host, port) : "(ask me)")}\n" +
                        $"Version: {e.Type} {e.McVersion}" + (e.Type is ServerType.Fabric or ServerType.NeoForge ? " (you need the same mods)" : "");
             await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(text);
             inviteStatus.Text = "Copied. Paste it to your friends.";
@@ -57,14 +65,51 @@ public class ShareTab : UserControl, IServerTab
         stack.Children.Add(Ui.Row(
             Ui.Btn("Open port", () => _ = Router(routerStatus, port, open: true), true),
             Ui.Btn("Close port", () => _ = Router(routerStatus, port, open: false)),
-            Ui.Btn("Check from outside", () => _ = CheckOutside(routerStatus, port))));
+            Ui.Btn("Check from outside", () => _ = CheckOutside(routerStatus, port)),
+            Ui.Btn("Allow through Windows Firewall", () => _ = AllowFirewall(routerStatus, port))));
         stack.Children.Add(routerStatus);
 
         // Appearance
         stack.Children.Add(Ui.Heading("How it looks in the server list"));
         stack.Children.Add(Appearance(e));
 
-        Content = new ScrollViewer { Content = stack };
+        Content = Ui.Scroll(this, stack);
+    }
+
+    string? Shared() => _vm!.Entry.Domain != "" ? _vm.Entry.Domain : _publicIp;
+
+    // Most people use one domain for all their servers, so start from one already typed.
+    readonly Func<ServerViewModel, string> _domainGuess = vm =>
+        (TopLevelVm(vm)?.Servers.Select(s => s.Entry.Domain).FirstOrDefault(d => d != "")) ?? "";
+
+    static MainViewModel? TopLevelVm(ServerViewModel vm) =>
+        (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow?.DataContext as MainViewModel;
+
+    async Task SaveDomain(TextBox box, TextBlock status)
+    {
+        var d = (box.Text ?? "").Trim().ToLowerInvariant();
+        if (d.Contains("://")) d = new Uri(d).Host; // pasted a link
+        d = d.Split(':')[0].TrimEnd('/');
+        box.Text = d;
+        _vm!.Entry.Domain = d;
+        _vm.SaveEntry();
+        status.Text = d == "" ? "Removed. Invites use your public IP." : "Saved.";
+        if (d != "") await CheckDns(d, status);
+    }
+
+    /// <summary>Warns when the domain doesn't point at this home's current public IP (e.g. the IP changed).</summary>
+    async Task CheckDns(string domain, TextBlock status)
+    {
+        try
+        {
+            var ips = (await System.Net.Dns.GetHostAddressesAsync(domain)).Select(a => a.ToString()).ToList();
+            _publicIp ??= await Reach.PublicIp();
+            status.Text = ips.Contains(_publicIp)
+                ? $"✓ {domain} points to your public IP."
+                : $"⚠ {domain} points to {string.Join(", ", ips)}, but your public IP is {_publicIp}. Update the domain's A record to {_publicIp}.";
+        }
+        catch (System.Net.Sockets.SocketException) { status.Text = $"⚠ {domain} doesn't exist yet in DNS (or was mistyped). New records can take a while to show up."; }
+        catch (Exception) { } // offline: nothing useful to say
     }
 
     static string Addr(string host, int port) => port == 25565 ? host : $"{host}:{port}";
@@ -103,16 +148,37 @@ public class ShareTab : UserControl, IServerTab
 
     async Task CheckOutside(TextBlock status, int port)
     {
-        if (_vm!.Process.State != ServerState.Running) { status.Text = "Start the server first, then check."; return; }
+        if (_vm!.Process.State != ServerState.Running) { status.Text = "The server isn't running. Start it, wait for \"Done\" in the console, then check."; return; }
         status.Text = "Asking mcsrvstat.us to connect from the internet...";
         try
         {
             _publicIp ??= await Reach.PublicIp();
-            status.Text = await Reach.CanJoinFromOutside(_publicIp, port)
-                ? $"Yes! Friends can join at {Addr(_publicIp, port)}."
-                : "Couldn't get in from outside. Open the port above, and check Windows Firewall allows Java (or Calcite). The check service caches results for a few minutes.";
+            var host = Shared()!;
+            if (await Reach.CanJoinFromOutside(host, port)) { status.Text = $"✓ Yes! Friends can join at {Addr(host, port)}."; return; }
+            if (host != _publicIp && await Reach.CanJoinFromOutside(_publicIp, port))
+            {
+                status.Text = $"The server is reachable at {Addr(_publicIp, port)}, but not through {host}. Check that the domain's A record points to {_publicIp}.";
+                return;
+            }
+            status.Text = $"Couldn't get in from outside. Check that your router forwards TCP port {port} to {Reach.LanIp()}, and that Windows Firewall lets the server in " +
+                          "(use the button below). The check service remembers results for about 5 minutes, so wait a bit after a fix.";
         }
         catch (Exception ex) { status.Text = $"Couldn't run the check: {ex.Message}"; }
+    }
+
+    async Task AllowFirewall(TextBlock status, int port)
+    {
+        try
+        {
+            var name = $"Minecraft server port {port}";
+            var psi = new System.Diagnostics.ProcessStartInfo("netsh",
+                $"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=TCP localport={port}")
+            { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            await p.WaitForExitAsync();
+            status.Text = p.ExitCode == 0 ? $"✓ Windows Firewall now allows port {port}." : "Windows Firewall didn't accept the rule.";
+        }
+        catch (System.ComponentModel.Win32Exception) { status.Text = "Cancelled. Windows needs you to press Yes to change the firewall."; }
     }
 
     Control Appearance(ServerEntry e)

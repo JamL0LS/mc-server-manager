@@ -24,6 +24,8 @@ public class ServerEntry
     public string NextStartArgs { get; set; } = "";
     /// <summary>Calcite only: leave out nogui so Calcite's own server window opens too.</summary>
     public bool ShowServerWindow { get; set; }
+    /// <summary>Domain (or address) friends use to join, shared in invites instead of the public IP.</summary>
+    public string Domain { get; set; } = "";
     public string DiscordWebhook { get; set; } = "";
     public bool DiscordJoins { get; set; } = true;
 

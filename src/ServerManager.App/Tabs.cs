@@ -42,6 +42,27 @@ static class Ui
     }
 
     public static Window Owner(Control c) => (Window)TopLevel.GetTopLevel(c)!;
+
+    /// <summary>A page scroller that keeps the previous page's scroll position, so reloading after a click doesn't jump to the top.</summary>
+    public static ScrollViewer Scroll(Control owner, Control content)
+    {
+        var old = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(owner).OfType<ScrollViewer>().FirstOrDefault(v => Equals(v.Tag, PageTag));
+        var sv = new ScrollViewer { Content = content, Tag = PageTag };
+        if (old is { Offset.Y: > 0 } )
+        {
+            var offset = old.Offset;
+            void Restore(object? s, EventArgs e)
+            {
+                if (sv.Extent.Height <= 0) return;
+                sv.LayoutUpdated -= Restore;
+                sv.Offset = offset;
+            }
+            sv.LayoutUpdated += Restore;
+        }
+        return sv;
+    }
+
+    const string PageTag = "page";
 }
 
 /// <summary>Form for server.properties: friendly controls for common settings, text boxes for the rest.</summary>
@@ -121,7 +142,7 @@ public class SettingsTab : UserControl, IServerTab
             foreach (var k in others)
                 stack.Children.Add(FieldRow(new Field(k, k, "", IsBool: values[k] is "true" or "false"), values[k]));
         }
-        Content = new ScrollViewer { Content = stack };
+        Content = Ui.Scroll(this, stack);
     }
 
     /// <summary>Everything Calcite's docs list beyond vanilla: eula.txt opt-ins, its startup options and its server window.</summary>
@@ -333,7 +354,7 @@ public class ContentTab : UserControl, IServerTab
         var dock = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
         dock.Children.Add(top);
-        dock.Children.Add(new ScrollViewer { Content = list });
+        dock.Children.Add(Ui.Scroll(this, list));
         Content = dock;
     }
 
@@ -533,7 +554,7 @@ public class PlayersTab : UserControl, IServerTab
             foreach (var p in players)
                 stack.Children.Add(PlayerRow(p.Name, Ui.Btn("Remove", () => _ = RemovePlayer(l.File, l.RemoveCmd, p))));
         }
-        Content = new ScrollViewer { Content = stack };
+        Content = Ui.Scroll(this, stack);
     }
 
     async Task<string?> AddPlayer(string file, string cmd, string name)
@@ -686,6 +707,6 @@ public class AutomationTab : UserControl, IServerTab
             }, true),
             Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
             status));
-        Content = new ScrollViewer { Content = stack };
+        Content = Ui.Scroll(this, stack);
     }
 }

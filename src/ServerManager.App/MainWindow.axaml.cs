@@ -17,6 +17,7 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             AppUpdate.CleanUp();
+            PhonePanel.Apply(Vm);
             try { if (await AppUpdate.Check() is { } r) ShowUpdate(r); } catch (Exception) { } // offline: stay quiet
         };
         DataContextChanged += (_, _) =>
@@ -28,6 +29,8 @@ public partial class MainWindow : Window
             ShowConsole();
         };
     }
+
+    void PhonePanel_Click(object? sender, RoutedEventArgs e) => _ = PhonePanelWindow.Show(this, Vm);
 
     AppRelease? _release;
 
