@@ -1,8 +1,8 @@
-# Pushing a tag like v0.5.1 builds the .exe and publishes it as a GitHub release, which the app's updater reads.
+# Actions > Release > Run workflow builds the .exe and publishes it as release v<Version from the .csproj>,
+# which the app's updater reads.
 name: Release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -14,10 +14,15 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet test
-      - run: dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish -p:Version=${GITHUB_REF_NAME#v}
+      - id: ver
+        run: echo "v=$(grep -oP '(?<=<Version>)[^<]+' src/ServerManager.App/ServerManager.App.csproj)" >> "$GITHUB_OUTPUT"
+      - run: dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish
         env:
           AVALONIA_TELEMETRY_OPTOUT: 1
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
           files: publish/MCServerManager.exe
           generate_release_notes: true
