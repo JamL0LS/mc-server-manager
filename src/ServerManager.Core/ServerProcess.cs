@@ -52,6 +52,7 @@ public class ServerProcess
         {
             if (Entry.Type != ServerType.Calcite) Emit($"[Manager] Preparing Java {Entry.JavaMajor}...");
             var java = await ResolveJava(Entry);
+            if (_userStopped) { SetState(ServerState.Stopped); return; } // Stop was pressed while Java was being prepared
             var psi = Launch.Build(Entry, java);
             Emit($"[Manager] Starting: {Path.GetFileName(psi.FileName)} {string.Join(' ', psi.ArgumentList)}");
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };

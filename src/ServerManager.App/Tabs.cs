@@ -228,12 +228,20 @@ public class SettingsTab : UserControl, IServerTab
             {
                 var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(e.Folder, OperatingSystem.IsWindows() ? "calcite-server.exe" : "calcite-server"), "--initSettings")
                 { WorkingDirectory = e.Folder, CreateNoWindow = true, UseShellExecute = false };
+                System.Diagnostics.Process? p = null;
                 try
                 {
-                    using var p = System.Diagnostics.Process.Start(psi)!;
-                    await p.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
+                    p = System.Diagnostics.Process.Start(psi)!;
+                    using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                    await p.WaitForExitAsync(cts.Token);
                 }
-                catch (Exception ex) { _status.Text = $"Couldn't run Calcite: {ex.Message}"; return; }
+                catch (Exception ex)
+                {
+                    try { p?.Kill(true); } catch (InvalidOperationException) { } // don't leave a hidden Calcite running
+                    _status.Text = $"Couldn't run Calcite: {ex.Message}";
+                    return;
+                }
+                finally { p?.Dispose(); }
                 Load(vm);
             }));
 

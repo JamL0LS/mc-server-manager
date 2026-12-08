@@ -29,6 +29,14 @@ public static class AppPaths
         _serversDir = path;
     }
 
+    /// <summary>s made safe as a Windows folder name (bad characters become _), or fallback if nothing is left.</summary>
+    public static string SafeName(string s, string fallback)
+    {
+        var bad = Path.GetInvalidFileNameChars().Concat(['/', '\\', ':', '*', '?', '"', '<', '>', '|']).ToHashSet();
+        var clean = new string(s.Trim().Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim(' ', '.');
+        return clean == "" ? fallback : clean;
+    }
+
     public static string JavaDir => Path.Combine(DataDir, "java");
     public static string RegistryFile => Path.Combine(DataDir, "servers.json");
 }

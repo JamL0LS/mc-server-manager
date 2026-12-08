@@ -46,7 +46,7 @@ public static class Worlds
         var levelDat = zip.Entries.Where(x => x.Name == "level.dat").OrderBy(x => x.FullName.Length).FirstOrDefault()
             ?? throw new InvalidDataException("That zip has no level.dat, so it isn't a Minecraft world.");
         var prefix = levelDat.FullName[..^"level.dat".Length];
-        var baseName = Content_SafeName(name ?? (prefix == "" ? Path.GetFileNameWithoutExtension(zipPath) : Path.GetFileName(prefix.TrimEnd('/'))));
+        var baseName = AppPaths.SafeName(name ?? (prefix == "" ? Path.GetFileNameWithoutExtension(zipPath) : Path.GetFileName(prefix.TrimEnd('/'))), "world");
         var target = baseName;
         for (int i = 2; Directory.Exists(Path.Combine(e.Folder, target)); i++) target = $"{baseName}-{i}";
         var dest = Path.Combine(e.Folder, target);
@@ -58,13 +58,6 @@ public static class Worlds
         }
         return target;
     });
-
-    static string Content_SafeName(string s)
-    {
-        var bad = Path.GetInvalidFileNameChars().Concat(['/', '\\', ':']).ToHashSet();
-        var clean = new string(s.Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim(' ', '.');
-        return clean == "" ? "world" : clean;
-    }
 
     /// <summary>Folders that hold a dimension: inside the world (vanilla) and Paper-style world_nether/world_the_end.</summary>
     public static List<string> DimensionDirs(ServerEntry e, string dim)

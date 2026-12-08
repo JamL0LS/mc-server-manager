@@ -37,7 +37,9 @@ public static class AppUpdate
         var fresh = exe + ".new";
         await Http.Download(r.Url, fresh, progress);
         File.Move(exe, exe + ".old", overwrite: true);
-        File.Move(fresh, exe);
+        try { File.Move(fresh, exe); }
+        catch { File.Move(exe + ".old", exe); throw; } // never leave the user without an exe
+
         Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
     }
 

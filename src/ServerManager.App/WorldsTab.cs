@@ -115,6 +115,7 @@ public class WorldsTab : UserControl, IServerTab
         if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
         await Run("Unpacking the world...", async () =>
         {
+            if (!_vm!.IsStopped) return "Stop the server first.";
             var name = await Worlds.Import(_vm!.Entry, path);
             Worlds.Switch(_vm.Entry, name);
             return $"Added \"{name}\" and set it as the world in use.";
@@ -126,15 +127,12 @@ public class WorldsTab : UserControl, IServerTab
         if (await Dialogs.Choose(Ui.Owner(this), $"Reset the {label}?",
                 $"Everything built in the {label} is removed and it generates fresh next start. A zip of the old one is saved in backups.",
                 $"Reset the {label}", "Cancel") != 0) return;
-        await Run($"Resetting the {label}...", async () =>
+        await Run($"Resetting the {label}...", async () => !_vm!.IsStopped ? "Stop the server first." :
             await Worlds.ResetDimension(_vm!.Entry, dim) is { } zip ? $"The {label} was reset. Old copy: {Path.GetFileName(zip)}" : "Nothing to reset.");
     }
 
     Task BackupNow() => Run("Backing up...", async () =>
-    {
-        if (!_vm!.IsStopped) { _vm.Process.Send("save-all flush", echo: false); await Task.Delay(3000); }
-        return $"Saved {Path.GetFileName(await Backups.Create(_vm.Entry, "manual", pct: _vm.BusyProgress()))}.";
-    });
+        $"Saved {Path.GetFileName(await _vm!.Backup("manual"))}.");
 
     async Task Restore(FileInfo b)
     {
@@ -144,6 +142,7 @@ public class WorldsTab : UserControl, IServerTab
         await Run("Restoring...", async () =>
         {
             var vm = _vm!;
+            if (!vm.IsStopped) return "Stop the server first."; // the tab may have loaded before the server started
             await BackupRestore.Restore(vm.Entry, b.FullName, new Progress<string>(s => { _status.Text = s; vm.BusyText = "⏳ " + s; }), vm.BusyProgress());
             return $"Restored {b.Name}.";
         });

@@ -38,7 +38,8 @@ public static partial class Detector
                     .OrderBy(v => v, Comparer<string>.Create(Versions.CompareDesc)).FirstOrDefault() ?? "";
             if (mc == "")
             {
-                var serverJar = ReadProp(Path.Combine(folder, "fabric-server-launcher.properties"), "serverJar") ?? "server.jar";
+                var serverJar = PropertiesFile.Load(Path.Combine(folder, "fabric-server-launcher.properties"))
+                    .FirstOrDefault(kv => kv.Key == "serverJar").Value ?? "server.jar";
                 mc = JarVersion(Path.Combine(folder, serverJar)) ?? "";
             }
             return new(ServerType.Fabric, mc, loader, fabricJar);
@@ -82,12 +83,6 @@ public static partial class Detector
         }
         catch (InvalidDataException) { return false; }
     }
-
-    static string? ReadProp(string file, string key) =>
-        File.Exists(file)
-            ? File.ReadLines(file).Select(l => l.Split('=', 2)).Where(p => p.Length == 2 && p[0].Trim() == key)
-                .Select(p => p[1].Trim()).FirstOrDefault()
-            : null;
 
     [GeneratedRegex(@"fabric-server-mc\.(.+?)-loader\.(.+?)-launcher\.", RegexOptions.IgnoreCase)]
     private static partial Regex FabricJarName();

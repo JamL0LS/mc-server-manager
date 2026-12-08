@@ -151,9 +151,10 @@ public partial class ServerViewModel : ObservableObject
             _pending.Clear();
         }
         var polling = DateTime.Now - _lastPoll < TimeSpan.FromSeconds(3);
+        var toAdd = new List<LogLine>();
         foreach (var line in batch)
         {
-            if (polling && (line.Contains("Unknown or incomplete command") || line.Contains("<--[HERE]")))
+            if (polling && MsptHistory.Count == 0 && (line.Contains("Unknown or incomplete command") || line.Contains("<--[HERE]")))
             {
                 _tickSupported = false; // this Minecraft version has no /tick (before 1.20.3)
                 continue;
@@ -178,8 +179,11 @@ public partial class ServerViewModel : ObservableObject
                 OnlinePlayers.Remove(l);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
             }
-            Lines.Add(new LogLine(line, LogParse.Classify(line)));
+            toAdd.Add(new LogLine(line, LogParse.Classify(line)));
         }
+        // A huge burst (modded startup) replaces the console in one go instead of thousands of single removals.
+        if (toAdd.Count >= MaxLines) { Lines.Clear(); toAdd = toAdd[^MaxLines..]; }
+        foreach (var l in toAdd) Lines.Add(l);
         while (Lines.Count > MaxLines) Lines.RemoveAt(0);
     }
 
@@ -278,7 +282,7 @@ public partial class ServerViewModel : ObservableObject
     {
         if (!Installers.EulaAccepted(Entry.Folder))
         {
-            lock (_pending) _pending.Add("[Manager] The Minecraft EULA hasn't been accepted for this server. Tick \"I accept\" in the bar above to continue.");
+            Log("The Minecraft EULA hasn't been accepted for this server. Tick \"I accept\" in the bar above to continue.");
             EulaNeeded = true;
             return;
         }
@@ -305,7 +309,7 @@ public partial class ServerViewModel : ObservableObject
     {
         PropertiesFile.Save(Path.Combine(Entry.Folder, "server.properties"),
             new Dictionary<string, string> { ["server-port"] = _suggestedPort.ToString() });
-        lock (_pending) _pending.Add($"[Manager] Changed this server's port to {_suggestedPort}. Friends connect with your-address:{_suggestedPort}.");
+        Log($"Changed this server's port to {_suggestedPort}. Friends connect with your-address:{_suggestedPort}.");
         PortConflict = "";
         await Start();
     }
@@ -323,7 +327,7 @@ public partial class ServerViewModel : ObservableObject
             _save();
             _runningTasks.Add(t);
             try { await RunTask(t); }
-            catch (Exception ex) { lock (_pending) _pending.Add($"[Manager] Scheduled task failed: {ex.Message}"); }
+            catch (Exception ex) { Log($"Scheduled task failed: {ex.Message}"); }
             finally { _runningTasks.Remove(t); }
         }
     }
@@ -331,7 +335,7 @@ public partial class ServerViewModel : ObservableObject
     async Task RunTask(ScheduledTask t)
     {
         var running = Process.State == ServerState.Running;
-        lock (_pending) _pending.Add($"[Manager] Scheduled: {t.Describe()}");
+        Log($"Scheduled: {t.Describe()}");
         switch (t.Kind)
         {
             case "Broadcast" when running: Process.Send($"say {t.Text}"); break;
@@ -344,20 +348,24 @@ public partial class ServerViewModel : ObservableObject
                 await Process.Restart();
                 break;
             case "Backup":
-                if (running) { Process.Send("save-off"); Process.Send("save-all flush"); await Task.Delay(TimeSpan.FromSeconds(5)); }
-                try
-                {
-                    BusyText = "⏳ Scheduled backup...";
-                    string file;
-                    try { file = await Backups.Create(Entry, "scheduled", pct: BusyProgress()); }
-                    finally { BusyText = ""; }
-                    lock (_pending) _pending.Add($"[Manager] Backup saved: {Path.GetFileName(file)}");
-                    // Keep the newest 10 scheduled backups so the disk doesn't fill up.
-                    foreach (var old in Directory.GetFiles(Backups.Dir(Entry), "scheduled-*.zip").OrderByDescending(f => f).Skip(10)) File.Delete(old);
-                }
-                finally { if (running) Process.Send("save-on"); }
+                BusyText = "⏳ Scheduled backup...";
+                string file;
+                try { file = await Backup("scheduled"); }
+                finally { BusyText = ""; }
+                Log($"Backup saved: {Path.GetFileName(file)}");
+                // Keep the newest 10 scheduled backups so the disk doesn't fill up.
+                foreach (var old in Directory.GetFiles(Backups.Dir(Entry), "scheduled-*.zip").OrderByDescending(f => f).Skip(10)) File.Delete(old);
                 break;
         }
+    }
+
+    /// <summary>Backs up the server. A running server stops writing to disk while it's zipped, so no file is caught half-written.</summary>
+    public async Task<string> Backup(string label)
+    {
+        var running = Process.State == ServerState.Running;
+        if (running) { Process.Send("save-off", echo: false); Process.Send("save-all flush", echo: false); await Task.Delay(TimeSpan.FromSeconds(5)); }
+        try { return await Backups.Create(Entry, label, pct: BusyProgress()); }
+        finally { if (running) Process.Send("save-on", echo: false); }
     }
 
     [ObservableProperty] private bool _eulaNeeded;
