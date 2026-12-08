@@ -16,7 +16,8 @@ jobs:
       - run: dotnet test
       - id: ver
         run: echo "v=$(grep -oP '(?<=<Version>)[^<]+' src/ServerManager.App/ServerManager.App.csproj)" >> "$GITHUB_OUTPUT"
-      - run: dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish
+      # Precompiled (ReadyToRun) so the app starts faster; the release copy can be bigger than the trimmed one.
+      - run: dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish -p:PublishReadyToRun=true
         env:
           AVALONIA_TELEMETRY_OPTOUT: 1
       - uses: softprops/action-gh-release@v2
