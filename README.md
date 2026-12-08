@@ -1,9 +1,7 @@
 # MC Server Manager
 
-Windows app to create, import and run Minecraft servers (Vanilla, Fabric, NeoForge, Calcite).
+A Windows app to create, import, configure and run Minecraft servers: Vanilla, Fabric, NeoForge and Calcite.
 
-Build the .exe: `dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish`
-Run tests: `dotnet test`
+Download the latest `MCServerManager.exe` from [Releases](../../releases/latest). The app checks for updates on startup.
 
-- New servers go in `%USERPROFILE%\Minecraft Servers\<name>`.
-- The server list and downloaded Java live in `%LOCALAPPDATA%\MCServerManager`.
+Build: `dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish`
