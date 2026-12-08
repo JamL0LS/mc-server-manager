@@ -11,6 +11,7 @@
         <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,10">
           <TextBlock Classes="h1" Text="Servers" />
           <Button Content="+ New server" HorizontalAlignment="Stretch" Classes="accent" Click="NewServer_Click" />
+          <Button Content="Install modpack" HorizontalAlignment="Stretch" Click="Modpack_Click" />
           <Button Content="Import existing folder" HorizontalAlignment="Stretch" Click="Import_Click" />
         </StackPanel>
         <ListBox ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected}" Background="Transparent">
@@ -53,6 +54,7 @@
           <Button Content="Stop" Command="{Binding StopCommand}" />
           <Button Content="Restart" Command="{Binding RestartCommand}" />
           <Button Content="Force stop" Command="{Binding KillCommand}" ToolTip.Tip="Kills the server without saving. Use only if it's stuck." />
+          <Button Content="Change version" Click="ChangeVersion_Click" IsEnabled="{Binding IsStopped}" IsVisible="{Binding CanChangeVersion}" />
           <Button Content="Open folder" Command="{Binding OpenFolderCommand}" />
           <Button Content="Remove" Click="Remove_Click" />
         </StackPanel>

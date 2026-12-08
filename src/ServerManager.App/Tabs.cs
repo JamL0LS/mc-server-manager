@@ -213,10 +213,13 @@ public class ContentTab : UserControl, IServerTab
         var what = IsModsTab ? "mods" : "datapacks";
         var top = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8), Children =
         {
-            Ui.Row(Ui.Btn(IsModsTab ? "Add mod files (.jar)..." : "Add datapacks (.zip)...", () => _ = AddFiles(), true),
+            Ui.Row(IsModsTab && Modrinth.Loader(e.Type) != null
+                    ? Ui.Btn("Browse Modrinth...", async () => { await ModBrowser.Show(Ui.Owner(this), e); Load(vm); }, true)
+                    : new Panel(),
+                Ui.Btn(IsModsTab ? "Add mod files (.jar)..." : "Add datapacks (.zip)...", () => _ = AddFiles(), !IsModsTab),
                 Ui.Btn("Open folder", () => Ui.OpenFolder(_dir)), Ui.Btn("Refresh", () => Load(vm))),
             Ui.Muted(IsModsTab
-                ? $"{items.Count} mod(s). Changes apply after a restart. Make sure each mod is for {e.Type} {e.McVersion}. Searching and downloading mods inside the app is coming in a later update."
+                ? $"{items.Count} mod(s). Changes apply after a restart. Make sure each mod is for {e.Type} {e.McVersion}. "
                 : $"{items.Count} datapack(s) in the \"{Path.GetFileName(Content_.WorldDir(e))}\" world. Run /reload or restart to apply."),
         } };
         if (items.Count == 0) list.Children.Add(Ui.Muted($"No {what} yet."));

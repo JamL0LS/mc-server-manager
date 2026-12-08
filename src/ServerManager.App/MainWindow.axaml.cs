@@ -43,6 +43,17 @@ public partial class MainWindow : Window
         if (entry != null) Vm.Add(entry);
     }
 
+    async void Modpack_Click(object? sender, RoutedEventArgs e)
+    {
+        if (await ModpackWindow.Show(this) is { } entry) Vm.Add(entry);
+    }
+
+    async void ChangeVersion_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Vm.Selected is not { } s) return;
+        if (await UpdateWindow.Show(this, s.Entry)) { Vm.Save(); s.Refresh(); LoadTab(); }
+    }
+
     async void Import_Click(object? sender, RoutedEventArgs e)
     {
         var entry = await new ImportWindow(Vm).ShowDialog<ServerEntry?>(this);

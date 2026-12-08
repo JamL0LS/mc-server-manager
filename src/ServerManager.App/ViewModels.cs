@@ -95,6 +95,8 @@ public partial class ServerViewModel : ObservableObject
         ConsoleText = string.Join('\n', _lines);
     }
 
+    public void Refresh() => OnPropertyChanged(nameof(Summary));
+    public bool CanChangeVersion => Entry.Type is ServerType.Vanilla or ServerType.Fabric or ServerType.NeoForge;
     public string Name => Entry.Name;
     public string Summary => Entry.Summary;
     public string Folder => Entry.Folder;
