@@ -4,7 +4,10 @@ using System.Text.Json.Nodes;
 
 namespace ServerManager.Core;
 
-public record ModHit(string Id, string Title, string Author, string Description, long Downloads, string ServerSide);
+public record ModHit(string Id, string Title, string Author, string Description, long Downloads, string ServerSide, string IconUrl);
+public record GalleryImage(string Url, string Title);
+public record ProjectDetails(string Body, long Followers, List<string> GameVersions, List<string> Loaders, string License,
+    List<(string label, string url)> Links, List<GalleryImage> Gallery, string Updated);
 public record ModFile(string Url, string Filename, string Sha1, bool Primary);
 public record ModDep(string? ProjectId, string? VersionId, string Type);
 public record ModVersion(string Id, string ProjectId, string Name, string Number, List<string> GameVersions, List<ModFile> Files, List<ModDep> Deps)
@@ -36,7 +39,7 @@ public static class Modrinth
         var j = await Http.GetJson(url);
         return j["hits"]!.AsArray().Select(h => new ModHit(
             (string)h!["project_id"]!, (string)h["title"]!, (string?)h["author"] ?? "",
-            (string?)h["description"] ?? "", (long?)h["downloads"] ?? 0, (string?)h["server_side"] ?? "")).ToList();
+            (string?)h["description"] ?? "", (long?)h["downloads"] ?? 0, (string?)h["server_side"] ?? "", (string?)h["icon_url"] ?? "")).ToList();
     }
 
     public static async Task<List<ModVersion>> Versions(string projectId, string? loader, string? mc)
@@ -50,6 +53,38 @@ public static class Modrinth
     }
 
     public static async Task<ModVersion> Version(string id) => ParseVersion(await Http.GetJson($"{Api}/version/{id}"));
+
+    public static async Task<ProjectDetails> Details(string id)
+    {
+        var p = await Http.GetJson($"{Api}/project/{id}");
+        var links = new List<(string, string)>();
+        foreach (var (key, label) in new[] { ("source_url", "Source"), ("issues_url", "Issues"), ("wiki_url", "Wiki"), ("discord_url", "Discord") })
+            if ((string?)p[key] is { Length: > 0 } u) links.Add((label, u));
+        links.Add(("Modrinth page", $"https://modrinth.com/project/{(string?)p["slug"] ?? id}"));
+        var gallery = p["gallery"]?.AsArray()
+            .OrderByDescending(g => (bool?)g!["featured"] ?? false).ThenBy(g => (int?)g!["ordering"] ?? 0)
+            .Select(g => new GalleryImage((string)g!["url"]!, (string?)g["title"] ?? "")).ToList() ?? [];
+        var vers = p["game_versions"]?.AsArray().Select(v => (string)v!).Where(v => !v.Contains('w') && !v.Contains("pre") && !v.Contains("rc")).ToList() ?? [];
+        return new(PlainText((string?)p["body"] ?? ""), (long?)p["followers"] ?? 0, vers,
+            p["loaders"]?.AsArray().Select(l => (string)l!).ToList() ?? [],
+            (string?)p["license"]?["name"] is { Length: > 0 } lic ? lic : (string?)p["license"]?["id"] ?? "",
+            links, gallery, ((string?)p["updated"] ?? "").Split('T')[0]);
+    }
+
+    /// <summary>Turns a Modrinth markdown/HTML description into readable plain text.</summary>
+    public static string PlainText(string md)
+    {
+        var s = System.Text.RegularExpressions.Regex.Replace(md, @"!\[[^\]]*\]\([^)]*\)", "");          // images
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\[([^\]]*)\]\([^)]*\)", "$1");           // links -> text
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<br\s*/?>|</p>|</h\d>|</li>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<li[^>]*>", "• ", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<[^>]+>", "");                         // other tags
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"(?m)^#{1,6}\s*", "");                   // headings
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"(?m)^\s*[-*]\s+", "• ");                // bullets
+        s = s.Replace("**", "").Replace("__", "").Replace("`", "");
+        s = System.Net.WebUtility.HtmlDecode(s);
+        return System.Text.RegularExpressions.Regex.Replace(s, @"\n{3,}", "\n\n").Trim();
+    }
 
     public static async Task<string> ProjectTitle(string id) => (string?)(await Http.GetJson($"{Api}/project/{id}"))["title"] ?? id;
 

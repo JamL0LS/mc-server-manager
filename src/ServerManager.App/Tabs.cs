@@ -89,12 +89,13 @@ public class SettingsTab : UserControl, IServerTab
 
     readonly Dictionary<string, Func<string>> _getters = [];
     ServerViewModel? _vm;
-    readonly TextBlock _status = Ui.Muted("");
+    TextBlock _status = Ui.Muted("");
 
     public void Load(ServerViewModel vm)
     {
         _vm = vm;
         _getters.Clear();
+        _status = Ui.Muted(""); // a control can only sit in one panel, and Load rebuilds the panel
         var path = Path.Combine(vm.Folder, "server.properties");
         var values = PropertiesFile.Load(path).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value);
 

@@ -51,9 +51,36 @@ public class PackTests : IDisposable
         Assert.Equal("evil.jar", Modrinth.SafeName("../../evil.jar"));
     }
 
+    string Zip(string name, params string[] entries)
+    {
+        var p = Path.Combine(_dir, name);
+        using var zip = ZipFile.Open(p, ZipArchiveMode.Create);
+        foreach (var en in entries)
+        {
+            var parts = en.Split('|');
+            using var w = new StreamWriter(zip.CreateEntry(parts[0]).Open());
+            w.Write(parts.Length > 1 ? parts[1] : "");
+        }
+        return p;
+    }
+
     [Fact]
-    public void CleansPastedKey() =>
-        Assert.Equal("$2a$10$abc", Modpacks.CleanKey(" \"$2a$10$abc\"\r\n\u200B"));
+    public void GuessesServerPacks()
+    {
+        Assert.Equal(new Modpacks.PackGuess(ServerType.NeoForge, "1.21.1", "21.1.77", ""),
+            Modpacks.GuessServerPack(Zip("a.zip", "Pack-1.0/mods/x.jar", "Pack-1.0/neoforge-21.1.77-installer.jar")));
+        Assert.Equal(new Modpacks.PackGuess(ServerType.Fabric, "1.20.1", "0.15.11", ""),
+            Modpacks.GuessServerPack(Zip("b.zip", "mods/x.jar", "variables.txt|MINECRAFT_VERSION=1.20.1\nMODLOADER=Fabric\nMODLOADER_VERSION=0.15.11\n")));
+        Assert.Equal(ServerType.Fabric, Modpacks.GuessServerPack(Zip("c.zip", "fabric-server-mc.1.21.4-loader.0.16.10-launcher.1.0.1.jar", "mods/a.jar")).Type);
+        var forge = Modpacks.GuessServerPack(Zip("d.zip", "forge-47.2.0-installer.jar", "mods/a.jar"));
+        Assert.Null(forge.Type);
+        Assert.Contains("Forge", forge.Note);
+    }
+
+    [Fact]
+    public void ModrinthBodyToPlainText() =>
+        Assert.Equal("Title\nSome bold text and a link.\n• one",
+            Modrinth.PlainText("# Title\n![img](x.png)Some **bold** text and [a link](http://x).\n- one"));
 
     [Fact]
     public async Task BackupSkipsOldBackups()

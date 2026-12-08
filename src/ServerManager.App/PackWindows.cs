@@ -96,16 +96,7 @@ public class ModBrowser
                 }
                 catch (Exception ex) { progress.Error($"Couldn't install {h.Title}: {ex.Message}"); btn.IsEnabled = true; }
             };
-            var text = new StackPanel { Children =
-            {
-                new TextBlock { Text = h.Title, FontWeight = FontWeight.SemiBold },
-                new TextBlock { Text = $"by {h.Author} · {Win.Downloads(h.Downloads)} downloads" + (h.ServerSide == "optional" ? " · optional on servers" : ""), FontSize = 11, Opacity = 0.6 },
-                new TextBlock { Text = h.Description, TextWrapping = TextWrapping.Wrap, Opacity = 0.85 },
-            } };
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            g.Children.Add(text);
-            Grid.SetColumn(btn, 1); g.Children.Add(btn);
-            return Win.Card(g);
+            return new ProjectCard(h, btn);
         }
 
         query.KeyDown += (_, k) => { if (k.Key == Avalonia.Input.Key.Enter) _ = Search(); };
@@ -128,55 +119,41 @@ public class ModBrowser
     static Control Pad(Button b) { Grid.SetColumn(b, 1); b.Margin = new Thickness(8, 0, 0, 0); return b; }
 }
 
-/// <summary>Creates a new server from a Modrinth or CurseForge modpack, or a .mrpack file.</summary>
+/// <summary>Creates a new server from a Modrinth modpack, a .mrpack file or a CurseForge server pack zip.</summary>
 public class ModpackWindow
 {
     public static async Task<ServerEntry?> Show(Window owner)
     {
         ServerEntry? result = null;
-        var source = new ComboBox { ItemsSource = new[] { "Modrinth", "CurseForge", ".mrpack file on this PC" }, SelectedIndex = 0, Width = 220 };
+        var source = new ComboBox { ItemsSource = new[] { "Modrinth", "CurseForge server pack (.zip)", ".mrpack file on this PC" }, SelectedIndex = 0, Width = 260 };
         var query = new TextBox { Watermark = "Search modpacks" };
-        var keyBox = new TextBox { Watermark = "CurseForge API key (from console.curseforge.com)", Text = Modpacks.CurseForgeKey, PasswordChar = '•' };
-        var keyRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), IsVisible = false };
         var results = new StackPanel();
-        var versions = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Pick a modpack above" };
+        var versions = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Choose a modpack above" };
         var nameBox = new TextBox { Text = "Modpack Server" };
         var eula = new CheckBox { Content = "I accept the Minecraft EULA (aka.ms/MinecraftEULA)" };
         var progress = new ProgressArea();
         var installBtn = new Button { Content = "Install modpack", IsEnabled = false };
         installBtn.Classes.Add("accent");
-        string? mrpackFile = null;
-        ModHit? mrHit = null; CfHit? cfHit = null;
+        // Server pack zip details (editable, since packs don't always say)
+        var packType = new ComboBox { ItemsSource = new[] { "Fabric", "NeoForge" }, Width = 130 };
+        var packMc = new TextBox { Watermark = "Minecraft version", Width = 150 };
+        var packLoader = new TextBox { Watermark = "Loader version", Width = 150 };
+        var packRow = new StackPanel { Spacing = 6, IsVisible = false };
+        string? file = null; // chosen .mrpack or server pack zip
         bool busy = false;
 
-        void Refresh() => installBtn.IsEnabled = !busy && eula.IsChecked == true && (mrpackFile != null || versions.SelectedItem != null);
+        bool ZipReady() => packType.SelectedIndex >= 0 && !string.IsNullOrWhiteSpace(packMc.Text) && !string.IsNullOrWhiteSpace(packLoader.Text);
+        void Refresh() => installBtn.IsEnabled = !busy && eula.IsChecked == true && source.SelectedIndex switch
+        {
+            0 => versions.SelectedItem != null,
+            1 => file != null && ZipReady(),
+            _ => file != null,
+        };
         eula.IsCheckedChanged += (_, _) => Refresh();
         versions.SelectionChanged += (_, _) => Refresh();
-
-        async Task Pick(string title, Func<Task<System.Collections.IEnumerable>> load)
-        {
-            nameBox.Text = title;
-            versions.ItemsSource = null;
-            versions.PlaceholderText = "Loading versions...";
-            try { versions.ItemsSource = await load(); versions.SelectedIndex = 0; versions.PlaceholderText = ""; }
-            catch (Exception ex) { progress.Error($"Couldn't load versions: {ex.Message}"); }
-            Refresh();
-        }
-
-        Control Row(string title, string sub, string desc, Func<Task> onPick)
-        {
-            var b = new Button { Content = "Choose", VerticalAlignment = VerticalAlignment.Center };
-            b.Click += (_, _) => _ = onPick();
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            g.Children.Add(new StackPanel { Children =
-            {
-                new TextBlock { Text = title, FontWeight = FontWeight.SemiBold },
-                new TextBlock { Text = sub, FontSize = 11, Opacity = 0.6 },
-                new TextBlock { Text = desc, TextWrapping = TextWrapping.Wrap, Opacity = 0.85, MaxLines = 2 },
-            } });
-            Grid.SetColumn(b, 1); g.Children.Add(b);
-            return Win.Card(g);
-        }
+        packType.SelectionChanged += (_, _) => Refresh();
+        packMc.TextChanged += (_, _) => Refresh();
+        packLoader.TextChanged += (_, _) => Refresh();
 
         async Task Search()
         {
@@ -185,24 +162,26 @@ public class ModpackWindow
             progress.Status.Text = "Searching...";
             try
             {
-                if (source.SelectedIndex == 0)
+                // Only Fabric and NeoForge packs can be run.
+                var hits = (await Modrinth.Search(query.Text ?? "", "modpack", "fabric", null, 15))
+                    .Concat(await Modrinth.Search(query.Text ?? "", "modpack", "neoforge", null, 15))
+                    .DistinctBy(h => h.Id).OrderByDescending(h => h.Downloads);
+                foreach (var h in hits)
                 {
-                    // Only Fabric and NeoForge packs can be run.
-                    var hits = (await Modrinth.Search(query.Text ?? "", "modpack", "fabric", null, 15))
-                        .Concat(await Modrinth.Search(query.Text ?? "", "modpack", "neoforge", null, 15))
-                        .DistinctBy(h => h.Id).OrderByDescending(h => h.Downloads);
-                    foreach (var h in hits)
-                        results.Children.Add(Row(h.Title, $"by {h.Author} · {Win.Downloads(h.Downloads)} downloads", h.Description, () =>
-                        { mrHit = h; cfHit = null; mrpackFile = null; return Pick(h.Title, async () => await Modrinth.Versions(h.Id, null, null)); }));
+                    var choose = new Button { Content = "Choose" };
+                    choose.Click += async (_, _) =>
+                    {
+                        nameBox.Text = h.Title;
+                        versions.ItemsSource = null;
+                        versions.PlaceholderText = "Loading versions...";
+                        try { versions.ItemsSource = await Modrinth.Versions(h.Id, null, null); versions.SelectedIndex = 0; versions.PlaceholderText = ""; }
+                        catch (Exception ex) { progress.Error($"Couldn't load versions: {ex.Message}"); }
+                        progress.Status.Text = $"Selected {h.Title}. Pick a version below.";
+                        Refresh();
+                    };
+                    results.Children.Add(new ProjectCard(h, choose));
                 }
-                else
-                {
-                    Modpacks.CurseForgeKey = keyBox.Text ?? "";
-                    foreach (var h in await Modpacks.CfSearch(query.Text ?? ""))
-                        results.Children.Add(Row(h.Name, $"{Win.Downloads(h.Downloads)} downloads", h.Summary, () =>
-                        { cfHit = h; mrHit = null; mrpackFile = null; return Pick(h.Name, async () => await Modpacks.CfFiles(h.Id)); }));
-                }
-                progress.Status.Text = results.Children.Count == 0 ? "Nothing found." : "Choose a modpack, then a version below.";
+                progress.Status.Text = results.Children.Count == 0 ? "Nothing found." : "Click a modpack for details, then Choose.";
             }
             catch (Exception ex) { progress.Error($"Search failed: {ex.Message}"); }
         }
@@ -210,18 +189,34 @@ public class ModpackWindow
         Window win = null!;
         async Task Browse()
         {
+            var zip = source.SelectedIndex == 1;
             var files = await win.StorageProvider.OpenFilePickerAsync(new()
-            { Title = "Choose a .mrpack file", FileTypeFilter = [new("Modrinth modpack") { Patterns = ["*.mrpack"] }] });
+            {
+                Title = zip ? "Choose the CurseForge server pack .zip" : "Choose a .mrpack file",
+                FileTypeFilter = [zip ? new("Server pack") { Patterns = ["*.zip"] } : new("Modrinth modpack") { Patterns = ["*.mrpack"] }],
+            });
             if (files.Count == 0 || files[0].TryGetLocalPath() is not { } p) return;
+            progress.Reset();
             try
             {
-                var (name, ver) = Modpacks.ReadMrpack(p, new ServerEntry());
-                mrpackFile = p; mrHit = null; cfHit = null;
-                nameBox.Text = name;
-                progress.Reset();
-                progress.Status.Text = $"{name} {ver} is ready to install.";
+                if (zip)
+                {
+                    var g = Modpacks.GuessServerPack(p);
+                    packType.SelectedIndex = g.Type switch { ServerType.Fabric => 0, ServerType.NeoForge => 1, _ => -1 };
+                    packMc.Text = g.Mc; packLoader.Text = g.Loader;
+                    packRow.IsVisible = true;
+                    nameBox.Text = Path.GetFileNameWithoutExtension(p);
+                    progress.Status.Text = g.Note != "" ? g.Note : "Found the pack's loader and versions. Check them, then install.";
+                }
+                else
+                {
+                    var (name, ver) = Modpacks.ReadMrpack(p, new ServerEntry());
+                    nameBox.Text = name;
+                    progress.Status.Text = $"{name} {ver} is ready to install.";
+                }
+                file = p;
             }
-            catch (Exception ex) { progress.Error(ex.Message); }
+            catch (Exception ex) { progress.Error(ex.Message); file = null; }
             Refresh();
         }
 
@@ -230,13 +225,19 @@ public class ModpackWindow
             busy = true; Refresh();
             progress.Reset();
             var name = string.Concat((nameBox.Text ?? "Modpack").Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            if (name == "") name = "Modpack";
             var folder = Path.Combine(AppPaths.ServersDir, name);
             for (int i = 2; Directory.Exists(folder); i++) folder = Path.Combine(AppPaths.ServersDir, $"{name} ({i})");
             var e = new ServerEntry { Name = (nameBox.Text ?? "Modpack").Trim(), Folder = folder, MemoryMb = Math.Min(6144, ServerViewModel.MaxMemoryMb) };
-            var manual = new List<string>();
             try
             {
-                if (mrpackFile != null) await Modpacks.InstallMrpack(mrpackFile, e, progress.StatusP, progress.PctP, progress.Log);
+                if (source.SelectedIndex == 1 && file != null)
+                {
+                    e.Type = packType.SelectedIndex == 0 ? ServerType.Fabric : ServerType.NeoForge;
+                    e.McVersion = packMc.Text!.Trim(); e.LoaderVersion = packLoader.Text!.Trim();
+                    await Modpacks.InstallServerPack(file, e, progress.StatusP, progress.PctP, progress.Log);
+                }
+                else if (source.SelectedIndex == 2 && file != null) await Modpacks.InstallMrpack(file, e, progress.StatusP, progress.PctP, progress.Log);
                 else if (versions.SelectedItem is ModVersion mv)
                 {
                     var tmp = Path.Combine(Path.GetTempPath(), Modrinth.SafeName(mv.PrimaryFile.Filename));
@@ -245,14 +246,8 @@ public class ModpackWindow
                     try { await Modpacks.InstallMrpack(tmp, e, progress.StatusP, progress.PctP, progress.Log); }
                     finally { File.Delete(tmp); }
                 }
-                else if (versions.SelectedItem is CfFile cf && cfHit != null)
-                    manual = await Modpacks.InstallCurseForge(cfHit.Id, cf.Id, e, progress.StatusP, progress.PctP, progress.Log);
-
                 await JavaManager.EnsureJava(e.JavaMajor, progress.StatusP, progress.PctP);
                 Installers.AcceptEula(folder);
-                if (manual.Count > 0)
-                    await Dialogs.Message(win, "A few mods need downloading by hand",
-                        $"The authors of these mods don't allow other apps to download them. Get them from CurseForge and put them in the server's mods folder:\n\n{string.Join("\n", manual)}");
                 result = e;
                 busy = false;
                 win.Close();
@@ -267,20 +262,26 @@ public class ModpackWindow
 
         var searchBtn = Ui.Btn("Search", () => _ = Search(), true);
         var browseBtn = Ui.Btn("Choose file...", () => _ = Browse(), true);
+        browseBtn.IsVisible = false;
         var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         searchRow.Children.Add(query);
         Grid.SetColumn(searchBtn, 1); searchBtn.Margin = new Thickness(8, 0, 0, 0); searchRow.Children.Add(searchBtn);
-        keyRow.Children.Add(keyBox);
-        var keyLink = new HyperlinkButton { Content = "Get a key", NavigateUri = new Uri("https://console.curseforge.com/") };
-        Grid.SetColumn(keyLink, 1); keyRow.Children.Add(keyLink);
-        browseBtn.IsVisible = false;
+        var zipHelp = Ui.Muted("On the pack's CurseForge page, open Files, click the version you want, and download its Server Pack (a separate download from the main file). Then choose that .zip here.");
+        zipHelp.IsVisible = false;
+        packRow.Children.Add(Ui.Row(new TextBlock { Text = "Loader", VerticalAlignment = VerticalAlignment.Center }, packType, packMc, packLoader));
+        var versionRow = Labeled("Version", versions);
         source.SelectionChanged += (_, _) =>
         {
-            keyRow.IsVisible = source.SelectedIndex == 1;
-            searchRow.IsVisible = versions.IsVisible = source.SelectedIndex != 2;
-            browseBtn.IsVisible = source.SelectedIndex == 2;
+            var i = source.SelectedIndex;
+            searchRow.IsVisible = versionRow.IsVisible = i == 0;
+            browseBtn.IsVisible = i != 0;
+            zipHelp.IsVisible = i == 1;
+            packRow.IsVisible = false;
             results.Children.Clear();
-            mrpackFile = null; Refresh();
+            file = null;
+            progress.Reset(); progress.Status.Text = "";
+            if (i == 0) _ = Search();
+            Refresh();
         };
         query.KeyDown += (_, k) => { if (k.Key == Avalonia.Input.Key.Enter) _ = Search(); };
         installBtn.Click += (_, _) => _ = Install();
@@ -288,11 +289,11 @@ public class ModpackWindow
         var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10), Children =
         {
             new TextBlock { Text = "Install a modpack", Classes = { "h1" } },
-            Ui.Row(source, browseBtn), keyRow, searchRow,
+            Ui.Row(source, browseBtn), zipHelp, searchRow, packRow,
         } };
         var bottom = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0), Children =
         {
-            Labeled("Version", versions), Labeled("Server name", nameBox), eula, progress,
+            versionRow, Labeled("Server name", nameBox), eula, progress,
             new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8,
                 Children = { Ui.Btn("Cancel", () => { if (!busy) win.Close(); }), installBtn } },
         } };
@@ -300,8 +301,8 @@ public class ModpackWindow
         DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
         dock.Children.Add(top); dock.Children.Add(bottom);
         dock.Children.Add(new ScrollViewer { Content = results });
-        win = Win.Make("Install modpack", 720, dock);
-        win.Height = 760;
+        win = Win.Make("Install modpack", 820, dock);
+        win.Height = 820;
         win.Opened += (_, _) => _ = Search(); // show popular packs straight away
         win.Closing += (_, c) => { if (busy) c.Cancel = true; };
         await win.ShowDialog(owner);

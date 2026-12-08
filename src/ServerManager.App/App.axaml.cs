@@ -10,6 +10,20 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // Show unexpected errors instead of closing the app, and keep a log of them for bug reports.
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            try
+            {
+                Directory.CreateDirectory(ServerManager.Core.AppPaths.DataDir);
+                File.AppendAllText(Path.Combine(ServerManager.Core.AppPaths.DataDir, "errors.log"), $"{DateTime.Now:u}\n{e.Exception}\n\n");
+            }
+            catch (IOException) { }
+            if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } w })
+                _ = Dialogs.Message(w, "Something went wrong",
+                    $"{e.Exception.Message}\n\nThe app kept running. Details were saved to errors.log in %LOCALAPPDATA%\\MCServerManager.");
+        };
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow { DataContext = new MainViewModel() };
         base.OnFrameworkInitializationCompleted();

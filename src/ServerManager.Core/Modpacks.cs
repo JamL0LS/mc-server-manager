@@ -1,17 +1,10 @@
 using System.IO.Compression;
-using System.Text;
 using System.Text.Json.Nodes;
 
 namespace ServerManager.Core;
 
-public record CfHit(int Id, string Name, string Summary, long Downloads);
-public record CfFile(int Id, string Name, List<string> GameVersions)
-{
-    public override string ToString() => Name;
-}
-
 /// <summary>Installs Modrinth (.mrpack) and CurseForge modpacks as servers.</summary>
-public static class Modpacks
+public static partial class Modpacks
 {
     /// <summary>Resolves a path from an archive inside folder, refusing anything that escapes it (zip-slip).</summary>
     public static string SafePath(string folder, string relative)
@@ -84,103 +77,84 @@ public static class Modpacks
         status.Report("Done");
     }
 
-    // ---------------- CurseForge ----------------
+    // ---------------- CurseForge server packs ----------------
+    // CurseForge's API needs an approved developer key, so packs come in as the "Server Pack" zip
+    // that the pack author uploads on the pack's Files page.
 
-    const string Cf = "https://api.curseforge.com/v1";
-    static string KeyFile => Path.Combine(AppPaths.DataDir, "curseforge-key.txt");
+    public record PackGuess(ServerType? Type, string Mc, string Loader, string Note);
 
-    public static string CurseForgeKey
+    /// <summary>Reads a server pack zip (without extracting) and guesses its loader and versions.</summary>
+    public static PackGuess GuessServerPack(string zipPath)
     {
-        get => File.Exists(KeyFile) ? CleanKey(File.ReadAllText(KeyFile)) : "";
-        set { Directory.CreateDirectory(AppPaths.DataDir); File.WriteAllText(KeyFile, CleanKey(value)); }
-    }
+        using var zip = ZipFile.OpenRead(zipPath);
+        var root = CommonRoot(zip);
+        var names = zip.Entries.Select(e => e.FullName[root.Length..]).ToList();
 
-    /// <summary>Strips spaces, line breaks and quotes that sneak in when copying the key from the console page.</summary>
-    public static string CleanKey(string key) =>
-        new(key.Where(c => !char.IsWhiteSpace(c) && c is not ('"' or '\'' or '\u200B' or '\uFEFF')).ToArray());
-
-    static async Task<JsonNode> CfGet(string path)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Get, Cf + path);
-        return await CfSend(req);
-    }
-
-    static async Task<JsonNode> CfSend(HttpRequestMessage req)
-    {
-        if (CurseForgeKey == "") throw new InvalidOperationException("Add your CurseForge API key first.");
-        // TryAddWithoutValidation: send the key exactly as given ($ signs and all).
-        req.Headers.TryAddWithoutValidation("x-api-key", CurseForgeKey);
-        req.Headers.TryAddWithoutValidation("Accept", "application/json");
-        using var resp = await Http.Client.SendAsync(req);
-        if (!resp.IsSuccessStatusCode)
+        string mc = "", loader = ""; ServerType? type = null;
+        if (zip.GetEntry(root + "variables.txt") is { } vars)
         {
-            var body = (await resp.Content.ReadAsStringAsync()).Trim();
-            var hint = body.Length > 160 ? body[..160] + "..." : body;
-            throw new InvalidOperationException(resp.StatusCode == System.Net.HttpStatusCode.Forbidden && !body.StartsWith('<')
-                ? $"CurseForge refused the key (403, {CurseForgeKey.Length} characters, starts \"{CurseForgeKey[..Math.Min(4, CurseForgeKey.Length)]}\"). A console key is 60 characters starting \"$2a$\". {hint}"
-                : $"CurseForge answered {(int)resp.StatusCode} {resp.ReasonPhrase}. {hint}");
+            using var r = new StreamReader(vars.Open());
+            var kv = r.ReadToEnd().Split('\n').Select(l => l.Split('=', 2)).Where(p => p.Length == 2)
+                .GroupBy(p => p[0].Trim()).ToDictionary(g => g.Key, g => g.Last()[1].Trim().Trim('"'));
+            mc = kv.GetValueOrDefault("MINECRAFT_VERSION", "");
+            loader = kv.GetValueOrDefault("MODLOADER_VERSION", "");
+            type = kv.GetValueOrDefault("MODLOADER", "").ToLowerInvariant() switch
+            {
+                "neoforge" => ServerType.NeoForge, "fabric" => ServerType.Fabric, _ => null,
+            };
         }
-        return JsonNode.Parse(await resp.Content.ReadAsStringAsync())!;
+        string? Seg(string prefix) => names.Where(n => n.StartsWith(prefix)).Select(n => n[prefix.Length..].Split('/')[0])
+            .Where(v => v != "").OrderBy(v => v, Comparer<string>.Create(Versions.CompareDesc)).FirstOrDefault();
+
+        if (type == null && (Seg("libraries/net/neoforged/neoforge/") ?? names.Select(n => NeoInstaller().Match(n)).FirstOrDefault(m => m.Success)?.Groups[1].Value) is { } neo)
+        { type = ServerType.NeoForge; loader = neo; }
+        if (type == null && names.FirstOrDefault(n => FabricJar().IsMatch(n)) is { } fj)
+        { var m = FabricJar().Match(fj); type = ServerType.Fabric; mc = m.Groups[1].Value; loader = m.Groups[2].Value; }
+        if (type == null && Seg("libraries/net/fabricmc/fabric-loader/") is { } fl)
+        { type = ServerType.Fabric; loader = fl; }
+        if (type == ServerType.Fabric && mc == "") mc = Seg("libraries/net/fabricmc/intermediary/") ?? "";
+        if (type == ServerType.NeoForge && mc == "" && loader != "") mc = Versions.NeoForgeToMc(loader);
+
+        var forge = names.Any(n => n.StartsWith("libraries/net/minecraftforge/") || (n.StartsWith("forge-") && n.EndsWith("installer.jar")));
+        var note = type != null ? "" : forge
+            ? "This is a Forge pack. The app runs Fabric and NeoForge packs only."
+            : "Couldn't tell which loader this pack uses. Pick it below (the pack's page says which).";
+        return new(type, mc, loader, note);
     }
 
-    public static async Task<List<CfHit>> CfSearch(string query)
+    /// <summary>Unpacks a server pack into e.Folder and installs the loader if the pack didn't include it.</summary>
+    public static async Task InstallServerPack(string zipPath, ServerEntry e, IProgress<string> status, IProgress<double> pct, Action<string> log)
     {
-        // gameId 432 = Minecraft, classId 4471 = modpacks, sortField 2 = popularity
-        var j = await CfGet($"/mods/search?gameId=432&classId=4471&sortField=2&sortOrder=desc&pageSize=30&searchFilter={Uri.EscapeDataString(query)}");
-        return j["data"]!.AsArray().Select(m => new CfHit((int)m!["id"]!, (string)m["name"]!, (string?)m["summary"] ?? "", (long?)m["downloadCount"] ?? 0)).ToList();
-    }
-
-    public static async Task<List<CfFile>> CfFiles(int modId)
-    {
-        var j = await CfGet($"/mods/{modId}/files?pageSize=50");
-        return j["data"]!.AsArray().Select(f => new CfFile((int)f!["id"]!, (string?)f["displayName"] ?? (string)f["fileName"]!,
-            f["gameVersions"]?.AsArray().Select(g => (string)g!).ToList() ?? [])).ToList();
-    }
-
-    /// <summary>Installs a CurseForge pack. Returns mods the author doesn't allow apps to download, for manual install.</summary>
-    public static async Task<List<string>> InstallCurseForge(int modId, int fileId, ServerEntry e,
-        IProgress<string> status, IProgress<double> pct, Action<string> log)
-    {
-        status.Report("Downloading modpack...");
-        var file = (await CfGet($"/mods/{modId}/files/{fileId}"))["data"]!;
-        var url = (string?)file["downloadUrl"] ?? throw new InvalidOperationException("This modpack's author doesn't allow downloads from other apps.");
-        var zipPath = Path.Combine(Path.GetTempPath(), $"cfpack-{fileId}.zip");
-        await Http.Download(url, zipPath, pct);
-        try
+        status.Report("Unpacking the server pack...");
+        Directory.CreateDirectory(e.Folder);
+        await Task.Run(() =>
         {
             using var zip = ZipFile.OpenRead(zipPath);
-            var manifestEntry = zip.GetEntry("manifest.json") ?? throw new InvalidDataException("This file isn't a CurseForge modpack (no manifest.json).");
-            JsonNode manifest;
-            using (var s = manifestEntry.Open()) manifest = JsonNode.Parse(s)!;
-
-            e.McVersion = (string)manifest["minecraft"]!["version"]!;
-            var loaders = manifest["minecraft"]!["modLoaders"]!.AsArray();
-            var loaderId = (string)(loaders.FirstOrDefault(l => (bool?)l!["primary"] == true) ?? loaders[0])!["id"]!; // e.g. "fabric-0.16.5"
-            var dash = loaderId.IndexOf('-');
-            (e.Type, e.LoaderVersion) = LoaderFrom(loaderId[..dash] == "fabric" ? "fabric-loader" : loaderId[..dash], loaderId[(dash + 1)..]);
-            await Installers.Install(e, status, pct, log);
-
-            var ids = manifest["files"]!.AsArray().Where(f => (bool?)f!["required"] != false).Select(f => (int)f!["fileID"]!).ToList();
-            var body = new JsonObject { ["fileIds"] = new JsonArray(ids.Select(i => (JsonNode)JsonValue.Create(i)!).ToArray()) };
-            using var req = new HttpRequestMessage(HttpMethod.Post, Cf + "/mods/files")
-            { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
-            var files = (await CfSend(req))["data"]!.AsArray();
-
-            var manual = new List<string>();
-            for (int i = 0; i < files.Count; i++)
-            {
-                var f = files[i]!;
-                var name = Modrinth.SafeName((string)f["fileName"]!);
-                status.Report($"Downloading mods ({i + 1}/{files.Count}): {name}");
-                pct.Report((double)i / files.Count);
-                if ((string?)f["downloadUrl"] is not { } dl) { manual.Add(name); continue; }
-                await Http.Download(dl, Path.Combine(e.Folder, "mods", name));
-            }
-            status.Report("Copying pack files...");
-            ExtractOverrides(zip, (string?)manifest["overrides"] ?? "overrides", e.Folder);
-            status.Report("Done");
-            return manual;
+            ExtractOverrides(zip, CommonRoot(zip), e.Folder);
+        });
+        var installed = e.Type == ServerType.NeoForge
+            ? Directory.Exists(Path.Combine(e.Folder, "libraries", "net", "neoforged", "neoforge", e.LoaderVersion))
+            : File.Exists(Path.Combine(e.Folder, "fabric-server-launch.jar")) && File.Exists(Path.Combine(e.Folder, "server.jar"));
+        if (!installed) await Installers.Install(e, status, pct, log);
+        else
+        {
+            e.JavaMajor = await Installers.JavaFor(e.McVersion);
+            if (e.Type == ServerType.Fabric) e.Jar = "fabric-server-launch.jar";
         }
-        finally { File.Delete(zipPath); }
+        status.Report("Done");
     }
+
+    /// <summary>"Pack-1.0/" when every entry sits inside one folder (common in server packs), else "".</summary>
+    static string CommonRoot(ZipArchive zip)
+    {
+        var firsts = zip.Entries.Select(e => e.FullName.Split('/')).ToList();
+        if (firsts.Count == 0 || firsts.Any(p => p.Length < 2)) return "";
+        var root = firsts[0][0];
+        return firsts.All(p => p[0] == root) ? root + "/" : "";
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^neoforge-([\d.]+(?:-beta)?)-installer\.jar$")]
+    private static partial System.Text.RegularExpressions.Regex NeoInstaller();
+    [System.Text.RegularExpressions.GeneratedRegex(@"^fabric-server-mc\.(.+?)-loader\.(.+?)-launcher\.")]
+    private static partial System.Text.RegularExpressions.Regex FabricJar();
 }
