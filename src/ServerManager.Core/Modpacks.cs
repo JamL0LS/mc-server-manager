@@ -19,7 +19,7 @@ public static partial class Modpacks
     /// <summary>Copies every entry under prefix/ in the zip into folder.</summary>
     public static void ExtractOverrides(ZipArchive zip, string prefix, string folder)
     {
-        prefix = prefix.TrimEnd('/') + "/";
+        prefix = prefix == "" ? "" : prefix.TrimEnd('/') + "/";
         foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith(prefix) && e.FullName.Length > prefix.Length))
         {
             var dest = SafePath(folder, e.FullName[prefix.Length..]);

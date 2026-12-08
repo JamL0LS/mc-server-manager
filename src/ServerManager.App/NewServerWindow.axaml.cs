@@ -27,8 +27,7 @@ public partial class NewServerWindow : Window
 
     string TargetFolder()
     {
-        var name = string.Concat((NameBox.Text ?? "").Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-        if (name == "") name = "Server";
+        var name = AppPaths.SafeName(NameBox.Text ?? "", "Server");
         var folder = Path.Combine(AppPaths.ServersDir, name);
         for (int i = 2; Directory.Exists(folder); i++) folder = Path.Combine(AppPaths.ServersDir, $"{name} ({i})");
         return folder;

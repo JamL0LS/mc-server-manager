@@ -21,6 +21,28 @@ public class FilesTests : IDisposable
     }
 
     [Fact]
+    public async Task RestorePutsFilesBackAndKeepsBackups()
+    {
+        var e = new ServerEntry { Folder = Directory.CreateDirectory(Path.Combine(_dir, "srv")).FullName };
+        Directory.CreateDirectory(Path.Combine(e.Folder, "world"));
+        File.WriteAllText(Path.Combine(e.Folder, "world", "level.dat"), "old");
+        Directory.CreateDirectory(Backups.Dir(e));
+        File.WriteAllText(Path.Combine(Backups.Dir(e), "keep.zip"), "x");
+        var zip = await Backups.Create(e, "test");
+
+        File.WriteAllText(Path.Combine(e.Folder, "world", "level.dat"), "new");
+        File.WriteAllText(Path.Combine(e.Folder, "added-later.txt"), "x");
+        await Task.Delay(1100); // the before-restore backup gets its own timestamp
+        await BackupRestore.Restore(e, zip);
+
+        Assert.Equal("old", File.ReadAllText(Path.Combine(e.Folder, "world", "level.dat")));
+        Assert.False(File.Exists(Path.Combine(e.Folder, "added-later.txt")));
+        Assert.True(File.Exists(Path.Combine(Backups.Dir(e), "keep.zip")));
+        Assert.True(File.Exists(zip));
+        Assert.Contains(BackupRestore.List(e), f => f.Name.StartsWith("before-restore-"));
+    }
+
+    [Fact]
     public void ModsListToggleRemove()
     {
         var mods = Directory.CreateDirectory(Path.Combine(_dir, "mods")).FullName;

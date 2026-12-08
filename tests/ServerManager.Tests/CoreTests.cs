@@ -186,6 +186,22 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task StopWhilePreparingJavaCancelsTheStart()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var java = new TaskCompletionSource<string?>();
+        var sp = new ServerProcess(new ServerEntry { Folder = _dir, Type = ServerType.Vanilla, Jar = "x.jar" }) { ResolveJava = _ => java.Task };
+        var starting = sp.Start();
+        Assert.Equal(ServerState.Starting, sp.State);
+        await sp.Stop();
+        java.SetResult(FakeJava());
+        await starting;
+        await Task.Delay(300);
+        Assert.Equal(ServerState.Stopped, sp.State);
+        Assert.Null(sp.Usage());
+    }
+
+    [Fact]
     public async Task AutoRestartsAfterCrash()
     {
         if (OperatingSystem.IsWindows()) return;

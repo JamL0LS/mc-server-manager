@@ -224,8 +224,7 @@ public class ModpackWindow
         {
             busy = true; Refresh();
             progress.Reset();
-            var name = string.Concat((nameBox.Text ?? "Modpack").Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            if (name == "") name = "Modpack";
+            var name = AppPaths.SafeName(nameBox.Text ?? "", "Modpack");
             var folder = Path.Combine(AppPaths.ServersDir, name);
             for (int i = 2; Directory.Exists(folder); i++) folder = Path.Combine(AppPaths.ServersDir, $"{name} ({i})");
             var e = new ServerEntry { Name = (nameBox.Text ?? "Modpack").Trim(), Folder = folder, MemoryMb = Math.Min(6144, ServerViewModel.MaxMemoryMb) };

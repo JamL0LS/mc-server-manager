@@ -51,6 +51,16 @@ public class PackTests : IDisposable
         Assert.Equal("evil.jar", Modrinth.SafeName("../../evil.jar"));
     }
 
+    [Fact]
+    public void ExtractsServerPacksWithoutATopFolder()
+    {
+        var target = Directory.CreateDirectory(Path.Combine(_dir, "server")).FullName;
+        var p = Pack(("mods/a.jar", "jar"), ("config/b.toml", "x=1"));
+        using (var zip = ZipFile.OpenRead(p)) Modpacks.ExtractOverrides(zip, "", target);
+        Assert.True(File.Exists(Path.Combine(target, "mods", "a.jar")));
+        Assert.True(File.Exists(Path.Combine(target, "config", "b.toml")));
+    }
+
     string Zip(string name, params string[] entries)
     {
         var p = Path.Combine(_dir, name);

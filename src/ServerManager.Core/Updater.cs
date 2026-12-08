@@ -12,7 +12,7 @@ public static class Backups
         Directory.CreateDirectory(Dir(e));
         var dest = Path.Combine(Dir(e), $"{label}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
         status?.Report("Backing up the server...");
-        await Task.Run(() =>
+        try { await Task.Run(() =>
         {
             var files = Directory.EnumerateFiles(e.Folder, "*", SearchOption.AllDirectories)
                 .Select(f => (Path: f, Rel: Path.GetRelativePath(e.Folder, f)))
@@ -33,7 +33,8 @@ public static class Backups
                 done += size;
                 pct?.Report((double)done / total);
             }
-        });
+        }); }
+        catch { File.Delete(dest + ".part"); throw; } // don't leave a hidden half zip in backups/
         File.Move(dest + ".part", dest);
         return dest;
     }
