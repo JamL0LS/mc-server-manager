@@ -91,7 +91,10 @@ public static partial class Installers
     {
         var html = await Http.Client.GetStringAsync($"{CalciteSite}/downloads.html");
         var build = BetaBuild().Matches(html).Select(m => int.Parse(m.Groups[1].Value)).DefaultIfEmpty(0).Max();
-        if (build == 0) throw new InvalidOperationException("Couldn't find a Calcite download on its website.");
+        if (build == 0)
+            throw new InvalidOperationException(html.Contains("temporarily paused", StringComparison.OrdinalIgnoreCase)
+                ? "Calcite's website has paused downloads for now. Try again later, or import a folder that already has calcite-server.exe."
+                : "Couldn't find a Calcite download on its website.");
         var mc = McVersionText().Match(html) is { Success: true } m2 ? m2.Groups[1].Value : "";
         return (mc, build);
     }

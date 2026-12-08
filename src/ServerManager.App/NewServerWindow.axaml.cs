@@ -80,7 +80,7 @@ public partial class NewServerWindow : Window
         {
             if (id != _loadId) return;
             VersionBox.PlaceholderText = "Couldn't load";
-            ShowError($"Couldn't load versions. Check your internet connection. ({ex.Message})");
+            ShowError(ex is InvalidOperationException ? ex.Message : $"Couldn't load versions. Check your internet connection. ({ex.Message})");
         }
         UpdateCanCreate();
     }
