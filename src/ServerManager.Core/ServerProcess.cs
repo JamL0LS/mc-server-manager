@@ -48,6 +48,7 @@ public class ServerProcess
             p.Exited += (_, _) => _ = OnExited(p);
             StartedAt = DateTime.Now;
             p.Start();
+            Entry.NextStartArgs = ""; // one-time options are done once the server has launched
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             _proc = p;

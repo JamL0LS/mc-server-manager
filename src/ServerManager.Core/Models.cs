@@ -18,6 +18,12 @@ public class ServerEntry
     public string ExtraJvmArgs { get; set; } = "";
     public bool Imported { get; set; }
     public List<ScheduledTask> Schedules { get; set; } = [];
+    /// <summary>Extra arguments for the server program itself (e.g. --safeMode), used on every start.</summary>
+    public string ServerArgs { get; set; } = "";
+    /// <summary>Arguments for the next start only (e.g. --forceUpgrade), cleared once the server starts.</summary>
+    public string NextStartArgs { get; set; } = "";
+    /// <summary>Calcite only: leave out nogui so Calcite's own server window opens too.</summary>
+    public bool ShowServerWindow { get; set; }
     public string DiscordWebhook { get; set; } = "";
     public bool DiscordJoins { get; set; } = true;
 

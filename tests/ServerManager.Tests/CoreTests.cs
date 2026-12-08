@@ -109,6 +109,11 @@ public class CoreTests : IDisposable
         Assert.Equal(["-Xms2048M", "-Xmx2048M", "-XX:+UseG1GC", "@" + Path.Combine("libraries", "net", "neoforged", "neoforge", "21.1.77", argsFile), "nogui"],
             psi.ArgumentList);
 
+        var c = new ServerEntry { Folder = _dir, Type = ServerType.Calcite, ServerArgs = "--safeMode", NextStartArgs = "--forceUpgrade --eraseCache" };
+        Assert.Equal(["--safeMode", "--forceUpgrade", "--eraseCache", "nogui"], Launch.Build(c, null).ArgumentList);
+        c.ShowServerWindow = true; c.NextStartArgs = "";
+        Assert.Equal(["--safeMode"], Launch.Build(c, null).ArgumentList);
+
         e.Type = ServerType.Vanilla; e.Jar = "server.jar"; e.ExtraJvmArgs = "";
         Assert.Equal(["-Xms2048M", "-Xmx2048M", "-jar", "server.jar", "nogui"], Launch.Build(e, "java").ArgumentList);
     }

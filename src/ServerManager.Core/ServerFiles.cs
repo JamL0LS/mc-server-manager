@@ -61,6 +61,16 @@ public static class Content
         return Path.Combine(e.Folder, string.IsNullOrWhiteSpace(level) ? "world" : level);
     }
 
+    /// <summary>Paper/Spigot keep the Nether and End in world_nether/DIM-1 and world_the_end/DIM1; vanilla and Calcite want them inside the world.</summary>
+    public static List<(string from, string to)> SplitDimensions(ServerEntry e)
+    {
+        var world = WorldDir(e);
+        var name = Path.GetFileName(world);
+        return new[] { ($"{name}_nether", "DIM-1"), ($"{name}_the_end", "DIM1") }
+            .Select(d => (Path.Combine(e.Folder, d.Item1, d.Item2), Path.Combine(world, d.Item2)))
+            .Where(d => Directory.Exists(d.Item1) && !Directory.Exists(d.Item2)).ToList();
+    }
+
     public static string DatapacksDir(ServerEntry e) => Path.Combine(WorldDir(e), "datapacks");
 
     public static List<ContentItem> ListMods(string dir) =>

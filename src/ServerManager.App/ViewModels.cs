@@ -230,6 +230,7 @@ public partial class ServerViewModel : ObservableObject
         _tickSupported = true;
         LagWarning = "";
         await Process.Start();
+        _save(); // one-time start options were used up
     }
 
     [RelayCommand]

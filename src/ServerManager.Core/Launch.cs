@@ -33,7 +33,9 @@ public static class Launch
                 psi.ArgumentList.Add(e.Jar);
             }
         }
-        psi.ArgumentList.Add("nogui");
+        // shortcut: splits on spaces, so world names with spaces aren't supported here yet.
+        foreach (var a in $"{e.ServerArgs} {e.NextStartArgs}".Split(' ', StringSplitOptions.RemoveEmptyEntries)) psi.ArgumentList.Add(a);
+        if (!(e.Type == ServerType.Calcite && e.ShowServerWindow)) psi.ArgumentList.Add("nogui");
         psi.WorkingDirectory = e.Folder;
         psi.RedirectStandardInput = true;
         psi.RedirectStandardOutput = true;

@@ -105,6 +105,7 @@ public class SettingsTab : UserControl, IServerTab
         _status.Text = vm.IsStopped ? "" : "Changes apply after you restart the server.";
         if (values.Count == 0)
             stack.Children.Add(Ui.Muted("This server hasn't made its settings file yet. Start it once to see every setting, or set these now and they'll be used on first start."));
+        if (vm.Entry.Type == ServerType.Calcite) CalciteSection(stack, vm, values.Count == 0);
 
         foreach (var (group, fields) in Known)
         {
@@ -121,6 +122,110 @@ public class SettingsTab : UserControl, IServerTab
                 stack.Children.Add(FieldRow(new Field(k, k, "", IsBool: values[k] is "true" or "false"), values[k]));
         }
         Content = new ScrollViewer { Content = stack };
+    }
+
+    /// <summary>Everything Calcite's docs list beyond vanilla: eula.txt opt-ins, its startup options and its server window.</summary>
+    void CalciteSection(StackPanel stack, ServerViewModel vm, bool noSettingsYet)
+    {
+        var e = vm.Entry;
+        stack.Children.Add(Ui.Heading("Calcite"));
+        stack.Children.Add(Ui.Muted("Calcite uses vanilla's settings (below) with the same defaults. It has no memory setting because it uses what it needs."));
+
+        // eula.txt opt-ins
+        var eula = Path.Combine(e.Folder, "eula.txt");
+        var eulaVals = PropertiesFile.Load(eula).ToDictionary(kv => kv.Key, kv => kv.Value);
+        CheckBox Opt(string key, string label)
+        {
+            var cb = new CheckBox { Content = label, IsChecked = eulaVals.GetValueOrDefault(key) == "true" };
+            cb.IsCheckedChanged += (_, _) => PropertiesFile.Save(eula, new Dictionary<string, string> { [key] = cb.IsChecked == true ? "true" : "false" });
+            return cb;
+        }
+        stack.Children.Add(Opt("calcite-usage-stats", "Send Calcite anonymous usage numbers"));
+        stack.Children.Add(Opt("calcite-crash-reports", "Send Calcite anonymous crash reports"));
+        stack.Children.Add(new HyperlinkButton { Content = "What these send (Calcite privacy page)", NavigateUri = new Uri("https://calcite.commonpowered.com/privacy.html"), Padding = new Thickness(0) });
+
+        var window = new CheckBox { Content = "Also open Calcite's own server window when starting", IsChecked = e.ShowServerWindow };
+        window.IsCheckedChanged += (_, _) => { e.ShowServerWindow = window.IsChecked == true; vm.SaveEntry(); };
+        stack.Children.Add(window);
+
+        // Startup options (command-line flags)
+        string? Arg(string args, string flag)
+        {
+            var t = args.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            var i = t.IndexOf(flag);
+            return i < 0 ? null : i + 1 < t.Count && !t[i + 1].StartsWith("--") ? t[i + 1] : "";
+        }
+        var safe = new CheckBox { Content = "Safe mode: load the world with only the vanilla datapack", IsChecked = Arg(e.ServerArgs, "--safeMode") != null };
+        var demo = new CheckBox { Content = "Demo world", IsChecked = Arg(e.ServerArgs, "--demo") != null };
+        var world = new TextBox { Text = Arg(e.ServerArgs, "--world") ?? "", Watermark = "(uses level-name below)", Width = 220 };
+        var universe = new TextBox { Text = Arg(e.ServerArgs, "--universe") ?? "", Watermark = "(the server folder)", Width = 220 };
+        var upgrade = new CheckBox { Content = "Upgrade every chunk of an old world before starting", IsChecked = Arg(e.NextStartArgs, "--forceUpgrade") != null };
+        var cache = new CheckBox { Content = "…and rebuild cached data too", IsChecked = Arg(e.NextStartArgs, "--eraseCache") != null, Margin = new Thickness(24, 0, 0, 0) };
+        var regions = new CheckBox { Content = "Rewrite every region file (can shrink the world on disk)", IsChecked = Arg(e.NextStartArgs, "--recreateRegionFiles") != null };
+        var bonus = new CheckBox { Content = "Bonus chest at spawn (new worlds only)", IsChecked = Arg(e.NextStartArgs, "--bonusChest") != null };
+        cache.IsEnabled = upgrade.IsChecked == true;
+
+        void SaveArgs()
+        {
+            cache.IsEnabled = upgrade.IsChecked == true;
+            if (upgrade.IsChecked != true) cache.IsChecked = false;
+            var always = new List<string>();
+            if (safe.IsChecked == true) always.Add("--safeMode");
+            if (demo.IsChecked == true) always.Add("--demo");
+            if (world.Text?.Trim() is { Length: > 0 } w) always.Add($"--world {w.Replace(' ', '_')}");
+            if (universe.Text?.Trim() is { Length: > 0 } u) always.Add($"--universe {u.Replace(' ', '_')}");
+            var once = new List<string>();
+            if (upgrade.IsChecked == true) once.Add("--forceUpgrade");
+            if (cache.IsChecked == true) once.Add("--eraseCache");
+            if (regions.IsChecked == true) once.Add("--recreateRegionFiles");
+            if (bonus.IsChecked == true) once.Add("--bonusChest");
+            e.ServerArgs = string.Join(' ', always);
+            e.NextStartArgs = string.Join(' ', once);
+            vm.SaveEntry();
+        }
+        foreach (var cb in new[] { safe, demo, upgrade, cache, regions, bonus }) cb.IsCheckedChanged += (_, _) => SaveArgs();
+        world.LostFocus += (_, _) => SaveArgs();
+        universe.LostFocus += (_, _) => SaveArgs();
+
+        stack.Children.Add(new TextBlock { Text = "Every start", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+        stack.Children.Add(safe);
+        stack.Children.Add(demo);
+        stack.Children.Add(Ui.Row(new TextBlock { Text = "World folder to load", Width = 160, VerticalAlignment = VerticalAlignment.Center }, world));
+        stack.Children.Add(Ui.Row(new TextBlock { Text = "Folder the worlds are in", Width = 160, VerticalAlignment = VerticalAlignment.Center }, universe));
+        stack.Children.Add(new TextBlock { Text = "Next start only", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+        stack.Children.Add(Ui.Muted("These run once, then switch themselves off. Back up first (Automation tab or Open folder)."));
+        stack.Children.Add(upgrade);
+        stack.Children.Add(cache);
+        stack.Children.Add(regions);
+        stack.Children.Add(bonus);
+
+        if (noSettingsYet && vm.IsStopped)
+            stack.Children.Add(Ui.Btn("Create Calcite's settings files now", async () =>
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(e.Folder, OperatingSystem.IsWindows() ? "calcite-server.exe" : "calcite-server"), "--initSettings")
+                { WorkingDirectory = e.Folder, CreateNoWindow = true, UseShellExecute = false };
+                try
+                {
+                    using var p = System.Diagnostics.Process.Start(psi)!;
+                    await p.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromMinutes(3)).Token);
+                }
+                catch (Exception ex) { _status.Text = $"Couldn't run Calcite: {ex.Message}"; return; }
+                Load(vm);
+            }));
+
+        // From the docs' "Moving a world": Paper/Spigot keep the Nether and End in separate folders.
+        var moves = Content_.SplitDimensions(e);
+        if (moves.Count > 0)
+        {
+            stack.Children.Add(Ui.Muted("This world came from Paper or Spigot, which keep the Nether and the End in separate folders. Calcite needs them inside the world folder."));
+            var move = Ui.Btn("Move the Nether and End into the world", () =>
+            {
+                if (!vm.IsStopped) { _status.Text = "Stop the server first."; return; }
+                foreach (var (from, to) in moves) Directory.Move(from, to);
+                Load(vm);
+            }, true);
+            stack.Children.Add(move);
+        }
     }
 
     Control FieldRow(Field f, string? value)

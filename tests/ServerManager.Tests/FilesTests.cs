@@ -62,6 +62,15 @@ public class FilesTests : IDisposable
     }
 
     [Fact]
+    public void FindsPaperDimensions()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, "world_nether", "DIM-1"));
+        Directory.CreateDirectory(Path.Combine(_dir, "world"));
+        var moves = Content.SplitDimensions(new ServerEntry { Folder = _dir });
+        Assert.Equal([(Path.Combine(_dir, "world_nether", "DIM-1"), Path.Combine(_dir, "world", "DIM-1"))], moves);
+    }
+
+    [Fact]
     public void ListsConfigFiles()
     {
         Directory.CreateDirectory(Path.Combine(_dir, "config", "sub"));
