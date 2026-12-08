@@ -113,6 +113,7 @@
               </Border>
               <TextBlock Classes="muted" Text="{Binding Summary}" FontSize="13" VerticalAlignment="Center" />
               <TextBlock Classes="muted" Text="{Binding UsageText}" FontSize="13" VerticalAlignment="Center" Margin="6,0,0,0" />
+              <TextBlock Text="{Binding BusyText}" Foreground="#D9A26E" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0" />
             </StackPanel>
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">

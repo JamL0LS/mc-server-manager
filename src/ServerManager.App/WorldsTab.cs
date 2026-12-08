@@ -20,7 +20,8 @@ public class WorldsTab : UserControl, IServerTab
         var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
         var stopped = vm.IsStopped;
         if (!stopped) stack.Children.Add(Ui.Muted("Stop the server to switch, import, reset or restore. Backups and exports work while it runs."));
-        _status.Text = "";
+        _status.Text = vm.BusyText;
+        IsEnabled = vm.BusyText == "";
         (_status.Parent as Panel)?.Children.Remove(_status); // reused across reloads so messages survive them
         stack.Children.Add(_status);
 
@@ -81,13 +82,22 @@ public class WorldsTab : UserControl, IServerTab
         return b;
     }
 
+    // The job keeps running if you switch tabs or servers; the header and console show its progress.
     async Task Run(string doing, Func<Task<string>> work)
     {
+        var vm = _vm!;
+        vm.BusyText = "⏳ " + doing;
+        vm.Log(doing);
         _status.Text = doing;
         IsEnabled = false;
-        try { var msg = await work(); Load(_vm!); _status.Text = msg; }
-        catch (Exception ex) { _status.Text = $"Failed: {ex.Message}"; }
-        finally { IsEnabled = true; }
+        string msg;
+        try { msg = await work(); }
+        catch (Exception ex) { msg = $"Failed: {ex.Message}"; }
+        vm.BusyText = "";
+        vm.Log(msg);
+        if (_vm != vm) return; // user moved to another server; its page is already showing
+        Load(vm);
+        _status.Text = msg;
     }
 
     async Task Export(string world)

@@ -66,6 +66,10 @@ public partial class ServerViewModel : ObservableObject
     [ObservableProperty] private string _tpsText = "";
     [ObservableProperty] private string _lagWarning = "";
     [ObservableProperty] private string _usageText = "";
+    /// <summary>A long job (backup, restore, export) in progress, shown in the header from any tab.</summary>
+    [ObservableProperty] private string _busyText = "";
+
+    public void Log(string msg) { lock (_pending) _pending.Add($"[Manager] {msg}"); }
     (TimeSpan Cpu, DateTime At)? _lastUsage;
     [ObservableProperty] private string _portConflict = "";
     int _suggestedPort;
