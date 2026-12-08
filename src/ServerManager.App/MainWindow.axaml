@@ -3,7 +3,7 @@
         xmlns:local="using:ServerManager.App"
         x:Class="ServerManager.App.MainWindow"
         x:DataType="local:MainViewModel"
-        Title="MC Server Manager" Width="1150" Height="720" MinWidth="820" MinHeight="500">
+        Title="MC Server Manager" Icon="/Assets/app.ico" Width="1150" Height="720" MinWidth="820" MinHeight="500">
   <Grid ColumnDefinitions="260,*">
     <!-- Server list -->
     <Border Grid.Column="0" Background="#33241A" Padding="10">
@@ -13,6 +13,10 @@
           <Button Content="+ New server" HorizontalAlignment="Stretch" Classes="accent" Click="NewServer_Click" />
           <Button Content="Install modpack" HorizontalAlignment="Stretch" Click="Modpack_Click" />
           <Button Content="Import existing folder" HorizontalAlignment="Stretch" Click="Import_Click" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,10,0,0">
+          <Button x:Name="UpdateButton" Content="Check for updates" HorizontalAlignment="Stretch" Click="Update_Click" />
+          <TextBlock x:Name="UpdateStatus" Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
         <ListBox ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected}" Background="Transparent">
           <ListBox.ItemTemplate>

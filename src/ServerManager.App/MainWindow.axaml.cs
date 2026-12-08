@@ -14,6 +14,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnClosing;
+        Opened += async (_, _) =>
+        {
+            AppUpdate.CleanUp();
+            try { if (await AppUpdate.Check() is { } r) ShowUpdate(r); } catch (Exception) { } // offline: stay quiet
+        };
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;
@@ -22,6 +27,45 @@ public partial class MainWindow : Window
             vm.Servers.CollectionChanged += (_, e) => { foreach (ServerViewModel s in e.NewItems ?? Array.Empty<ServerViewModel>()) s.Crashed += OnCrash; };
             ShowConsole();
         };
+    }
+
+    AppRelease? _release;
+
+    void ShowUpdate(AppRelease r)
+    {
+        _release = r;
+        UpdateButton.Content = $"Update to v{r.Version}";
+        UpdateButton.Classes.Add("accent");
+    }
+
+    async void Update_Click(object? sender, RoutedEventArgs e)
+    {
+        UpdateStatus.IsVisible = true;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            if (_release == null)
+            {
+                UpdateStatus.Text = "Checking...";
+                if (await AppUpdate.Check() is not { } r) { UpdateStatus.Text = $"You have the latest version (v{AppUpdate.Current})."; return; }
+                ShowUpdate(r);
+                UpdateStatus.Text = "";
+            }
+            var rel = _release!;
+            var notes = rel.Notes.Length > 1500 ? rel.Notes[..1500] + "..." : rel.Notes;
+            if (Vm.Servers.Any(s => !s.IsStopped))
+                notes += "\n\nYour running servers will be stopped first.";
+            if (await Dialogs.Choose(this, $"Update to v{rel.Version}?", notes, "Update now", "Not now") != 0) return;
+            foreach (var s in Vm.Servers.Where(s => !s.IsStopped)) { UpdateStatus.Text = $"Stopping {s.Name}..."; await s.Process.Stop(); }
+            await AppUpdate.Install(rel, new Progress<double>(p => UpdateStatus.Text = $"Downloading... {p:P0}"));
+            _closingHandled = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus.Text = $"Update failed: {ex.Message}";
+        }
+        finally { UpdateButton.IsEnabled = true; }
     }
 
     void Tabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)

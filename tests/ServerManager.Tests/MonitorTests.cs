@@ -83,3 +83,13 @@ public class MonitorTests : IDisposable
         Assert.StartsWith("Create (create)", r.SuspectMod);
     }
 }
+
+public class AppUpdateTests
+{
+    [Fact]
+    public void ParsesReleaseTags()
+    {
+        Assert.Equal(new Version(0, 5, 1), ServerManager.Core.AppUpdate.ParseTag("v0.5.1"));
+        Assert.Null(ServerManager.Core.AppUpdate.ParseTag("latest"));
+    }
+}

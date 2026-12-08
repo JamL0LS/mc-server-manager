@@ -6,7 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>MCServerManager</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.5.0</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <!-- Release build: one self-contained .exe (dotnet publish -c Release -r win-x64) -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
@@ -23,6 +24,9 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\app.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ServerManager.Core\ServerManager.Core.csproj" />

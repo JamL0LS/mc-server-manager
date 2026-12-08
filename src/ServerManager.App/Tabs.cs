@@ -449,11 +449,65 @@ public class PlayersTab : UserControl, IServerTab
     ];
 
     ServerViewModel? _vm;
+    readonly StackPanel _online = new() { Spacing = 6 };
+
+    public PlayersTab()
+    {
+        DetachedFromVisualTree += (_, _) => Watch(null);
+    }
+
+    void Watch(ServerViewModel? vm)
+    {
+        if (_vm != null) _vm.OnlinePlayers.CollectionChanged -= OnOnlineChanged;
+        if (vm != null) vm.OnlinePlayers.CollectionChanged += OnOnlineChanged;
+    }
+
+    void OnOnlineChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => ShowOnline();
+
+    /// <summary>Skin face from mc-heads.net (works by name, so offline-mode players get a default face).</summary>
+    static Image Face(string name, double size = 24)
+    {
+        var img = Images.Async($"https://mc-heads.net/avatar/{Uri.EscapeDataString(name)}/{(int)size * 2}", size, size);
+        RenderOptions.SetBitmapInterpolationMode(img, Avalonia.Media.Imaging.BitmapInterpolationMode.None);
+        img.VerticalAlignment = VerticalAlignment.Center;
+        return img;
+    }
+
+    static StackPanel PlayerRow(string name, params Control[] buttons) =>
+        Ui.Row([Face(name), new TextBlock { Text = name, Width = 190, VerticalAlignment = VerticalAlignment.Center }, .. buttons]);
+
+    void ShowOnline()
+    {
+        var vm = _vm!;
+        _online.Children.Clear();
+        _online.Children.Add(Ui.Heading($"Online now ({vm.OnlinePlayers.Count})"));
+        if (vm.IsStopped) { _online.Children.Add(Ui.Muted("The server is stopped.")); return; }
+        if (vm.OnlinePlayers.Count == 0) { _online.Children.Add(Ui.Muted("Nobody is online.")); return; }
+        var ops = PlayerLists.Load(vm.Folder, "ops.json").Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in vm.OnlinePlayers.ToList())
+        {
+            var isOp = ops.Contains(n);
+            _online.Children.Add(PlayerRow(n,
+                Ui.Btn("Kick", () => vm.Process.Send($"kick {n}")),
+                Ui.Btn("Ban", () => { vm.Process.Send($"ban {n}"); _ = ReloadSoon(); }),
+                Ui.Btn(isOp ? "Remove op" : "Make op", () => { vm.Process.Send($"{(isOp ? "deop" : "op")} {n}"); _ = ReloadSoon(); })));
+        }
+    }
+
+    async Task ReloadSoon()
+    {
+        await Task.Delay(1500); // let the server write ops.json / banned-players.json
+        if (_vm != null) Load(_vm);
+    }
 
     public void Load(ServerViewModel vm)
     {
+        Watch(vm);
         _vm = vm;
+        (_online.Parent as Panel)?.Children.Remove(_online);
         var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
+        ShowOnline();
+        stack.Children.Add(_online);
         stack.Children.Add(Ui.Muted(vm.IsStopped
             ? "Names are checked with Mojang to find the player's account."
             : "The server is running, so changes are sent as commands and apply right away."));
@@ -477,8 +531,7 @@ public class PlayersTab : UserControl, IServerTab
             var players = PlayerLists.Load(vm.Folder, l.File);
             if (players.Count == 0) stack.Children.Add(Ui.Muted("Nobody yet."));
             foreach (var p in players)
-                stack.Children.Add(Ui.Row(new TextBlock { Text = p.Name, Width = 220, VerticalAlignment = VerticalAlignment.Center },
-                    Ui.Btn("Remove", () => _ = RemovePlayer(l.File, l.RemoveCmd, p))));
+                stack.Children.Add(PlayerRow(p.Name, Ui.Btn("Remove", () => _ = RemovePlayer(l.File, l.RemoveCmd, p))));
         }
         Content = new ScrollViewer { Content = stack };
     }

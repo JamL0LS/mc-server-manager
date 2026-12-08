@@ -61,6 +61,8 @@ public partial class ServerViewModel : ObservableObject
 
     public ObservableCollection<LogLine> Lines { get; } = [];
     public ObservableCollection<double> MsptHistory { get; } = [];
+    /// <summary>Names of players online now, from join/leave lines in the console.</summary>
+    public ObservableCollection<string> OnlinePlayers { get; } = [];
     [ObservableProperty] private string _tpsText = "";
     [ObservableProperty] private string _lagWarning = "";
     [ObservableProperty] private string _portConflict = "";
@@ -94,7 +96,7 @@ public partial class ServerViewModel : ObservableObject
             KillCommand.NotifyCanExecuteChanged();
             SendCommand.NotifyCanExecuteChanged();
             if (Process.State == ServerState.Running) _ = Discord.Send(Entry.DiscordWebhook, $"🟢 **{Entry.Name}** is online.");
-            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); }
+            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); }
         });
         Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
         {
@@ -142,10 +144,15 @@ public partial class ServerViewModel : ObservableObject
             }
             if (polling && LogParse.IsTickQueryOutput(line)) continue;
             if (LogParse.IsCantKeepUp(line)) LagWarning = $"⚠ Lag spike at {DateTime.Now:t}. The server fell behind.";
-            if (Entry.DiscordJoins)
+            if (LogParse.Joined(line) is { } j)
             {
-                if (LogParse.Joined(line) is { } j) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
-                else if (LogParse.Left(line) is { } l) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
+                if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
+                if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
+            }
+            else if (LogParse.Left(line) is { } l)
+            {
+                OnlinePlayers.Remove(l);
+                if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
             }
             Lines.Add(new LogLine(line, LogParse.Classify(line)));
         }
