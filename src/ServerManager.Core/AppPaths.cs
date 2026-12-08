@@ -9,8 +9,25 @@ public static class AppPaths
     public static string DataDir { get; set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MCServerManager");
 
-    public static string ServersDir { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Minecraft Servers");
+    static string? _serversDir;
+
+    /// <summary>Where new servers are created. The user's choice is remembered in servers-folder.txt.</summary>
+    public static string ServersDir
+    {
+        get => _serversDir ??= File.Exists(ServersDirFile) && File.ReadAllText(ServersDirFile).Trim() is { Length: > 0 } saved
+            ? saved
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Minecraft Servers");
+        set => _serversDir = value;
+    }
+
+    static string ServersDirFile => Path.Combine(DataDir, "servers-folder.txt");
+
+    public static void RememberServersDir(string path)
+    {
+        Directory.CreateDirectory(DataDir);
+        File.WriteAllText(ServersDirFile, path);
+        _serversDir = path;
+    }
 
     public static string JavaDir => Path.Combine(DataDir, "java");
     public static string RegistryFile => Path.Combine(DataDir, "servers.json");

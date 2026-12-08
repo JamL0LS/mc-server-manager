@@ -31,7 +31,10 @@
       </Grid>
 
       <TextBlock Grid.Row="5" Text="Folder" VerticalAlignment="Center" />
-      <TextBlock Grid.Row="5" Grid.Column="1" x:Name="FolderText" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+      <Grid Grid.Row="5" Grid.Column="1" ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="FolderText" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Content="Change..." Margin="10,0,0,0" Click="ChangeFolder_Click" />
+      </Grid>
     </Grid>
 
     <TextBlock x:Name="TypeNote" Classes="muted" TextWrapping="Wrap" />

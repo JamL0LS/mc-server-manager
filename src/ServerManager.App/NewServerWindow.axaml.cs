@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ServerManager.Core;
 
@@ -146,6 +147,7 @@ public partial class NewServerWindow : Window
             // Fetch Java now so the first start is quick.
             if (entry.Type != ServerType.Calcite) await JavaManager.EnsureJava(entry.JavaMajor, status, pct);
             Installers.AcceptEula(folder);
+            _busy = false; // otherwise the Closing guard cancels this Close and the dialog hangs on "Done"
             Close(entry);
         }
         catch (Exception ex)
@@ -164,6 +166,14 @@ public partial class NewServerWindow : Window
         NameBox.IsEnabled = TypeBox.IsEnabled = VersionBox.IsEnabled = LoaderBox.IsEnabled = SnapshotsBox.IsEnabled = !busy;
         CancelButton.IsEnabled = !busy;
         UpdateCanCreate();
+    }
+
+    async void ChangeFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        var picked = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Where should new servers be saved?" });
+        if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path) return;
+        AppPaths.RememberServersDir(path);
+        UpdateFolder();
     }
 
     void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);

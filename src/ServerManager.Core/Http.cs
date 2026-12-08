@@ -23,18 +23,18 @@ public static class Http
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         var tmp = dest + ".part";
-        using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
+        using (var resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
         {
             resp.EnsureSuccessStatusCode();
             var total = resp.Content.Headers.ContentLength;
-            await using var src = await resp.Content.ReadAsStreamAsync(ct);
+            await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             await using var dst = File.Create(tmp);
             var buf = new byte[81920];
             long done = 0;
             int n;
-            while ((n = await src.ReadAsync(buf, ct)) > 0)
+            while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
             {
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
                 done += n;
                 if (total > 0) progress?.Report((double)done / total.Value);
             }
@@ -42,7 +42,7 @@ public static class Http
         if (sha1 != null)
         {
             await using var f = File.OpenRead(tmp);
-            var hash = Convert.ToHexStringLower(await SHA1.HashDataAsync(f, ct));
+            var hash = Convert.ToHexStringLower(await SHA1.HashDataAsync(f, ct).ConfigureAwait(false));
             if (!hash.Equals(sha1, StringComparison.OrdinalIgnoreCase))
             {
                 f.Close();

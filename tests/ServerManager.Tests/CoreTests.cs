@@ -123,6 +123,15 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void RemembersServersFolder()
+    {
+        AppPaths.DataDir = Sub("data2");
+        AppPaths.RememberServersDir("/some/where");
+        AppPaths.ServersDir = null!; // drop the cached value so it re-reads the file
+        Assert.Equal("/some/where", AppPaths.ServersDir);
+    }
+
+    [Fact]
     public void EulaWriteAndRead()
     {
         Assert.False(Installers.EulaAccepted(_dir));

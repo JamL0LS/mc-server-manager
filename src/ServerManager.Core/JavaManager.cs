@@ -45,7 +45,8 @@ public static class JavaManager
             status?.Report($"Unpacking Java {major}...");
             var tmpDir = dir + ".tmp";
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
-            if (ext == ".zip") ZipFile.ExtractToDirectory(archive, tmpDir);
+            // Off the UI thread: unpacking Java takes a while and would freeze the window.
+            if (ext == ".zip") await Task.Run(() => ZipFile.ExtractToDirectory(archive, tmpDir));
             else
             {
                 Directory.CreateDirectory(tmpDir);
