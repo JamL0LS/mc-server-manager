@@ -52,6 +52,11 @@ public class AppSettings
     public string GameFolder { get; set; } = "";
     /// <summary>Blurred, Scenery, Block wall or Plain.</summary>
     public string Background { get; set; } = "Blurred";
+    /// <summary>One-click commands on the Console page, the same for every server.</summary>
+    public List<CommandButton> CommandButtons { get; set; } =
+    [
+        new("Make it day", "time set 1000"), new("Clear weather", "weather clear"), new("Save now", "save-all"), new("Who's on", "list"),
+    ];
 
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
@@ -69,6 +74,8 @@ public class AppSettings
         File.WriteAllText(FilePath, JsonSerializer.Serialize(this, RegistryJson.Default.AppSettings));
     }
 }
+
+public record CommandButton(string Name, string Command);
 
 public static class ServerRegistry
 {

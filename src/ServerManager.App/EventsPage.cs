@@ -10,9 +10,11 @@ namespace ServerManager.App;
 /// <summary>Scheduled tasks as redstone lines: when on the left, what happens on the right.</summary>
 public class EventsPage : UserControl, IServerTab
 {
-    static readonly string[] Kinds = ["Restart", "Broadcast", "Backup", "Command"], KindNames = ["Restart the server", "Tell everyone", "Back up", "Run a command"];
+    static readonly string[] Kinds = ["Restart", "Broadcast", "Backup", "Command", "Event"], KindNames = ["Restart the server", "Tell everyone", "Back up", "Run a command", "Start a party event"];
     readonly StackPanel _lines = new() { Spacing = 24, Margin = new Thickness(24, 16, 24, 24) }, _today = new() { Spacing = 10 };
     readonly TextBlock _error = Look.Text("").Paint(TextBlock.ForegroundProperty, "Bad");
+    readonly TextBlock _running = new() { FontSize = 16, VerticalAlignment = VerticalAlignment.Center }, _why = Look.Text("").Paint(TextBlock.ForegroundProperty, "Bad");
+    PartyEvent? _picked;
     ServerViewModel? _vm;
 
     public EventsPage()
@@ -25,8 +27,56 @@ public class EventsPage : UserControl, IServerTab
 
     public void Load(ServerViewModel vm)
     {
+        if (_vm != null) _vm.PropertyChanged -= Changed;
+        if (_vm != vm) _picked = null;
         _vm = vm;
+        vm.PropertyChanged += Changed;
         Show();
+    }
+
+    void Changed(object? s, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(ServerViewModel.EventText)) return;
+        if ((_vm!.EventText == "") != (_running.Text is null or "")) Show(); // started or ended
+        _running.Text = _vm.EventText;
+    }
+
+    /// <summary>The ready-made events, and the one that's picked or running.</summary>
+    Control Party(ServerViewModel vm)
+    {
+        var box = new StackPanel { Spacing = 8, Children = { Look.Text("Party events", 16) } };
+        _running.Text = vm.EventText;
+        if (vm.Event != null)
+        {
+            Ui.Detach(_running);
+            box.Children.Add(Ui.Row(_running, Ui.Btn("Stop the event", vm.StopEvent, true)));
+            return Look.Card(box);
+        }
+        foreach (var group in PartyEvent.All.GroupBy(e => e.Group))
+        {
+            var row = new WrapPanel { Children = { new TextBlock { Text = group.Key, Width = 92, VerticalAlignment = VerticalAlignment.Center } } };
+            foreach (var e in group)
+            {
+                var b = Ui.Btn(e.Name, () => { _picked = e; _why.Text = ""; Show(); }, e == _picked);
+                b.Margin = new Thickness(0, 0, 6, 6);
+                row.Children.Add(b);
+            }
+            box.Children.Add(row);
+        }
+        if (_picked is not { } p) return Look.Card(box);
+        var minutes = new TextBox { Text = p.Minutes.ToString(), Width = 90 };
+        var spot = new TextBox { Watermark = "Your player name, or x y z", Width = 260, IsVisible = p.Spot != Spot.None };
+        box.Children.Add(Look.Text(p.About));
+        if (p.Spot != Spot.None) box.Children.Add(Ui.Muted($"Stand where the {(p.Spot == Spot.Finish ? "finish" : "spot")} should be and type your name. The place is taken when the 30 second countdown ends, and you can't win it yourself. Typing x y z instead lets you play."));
+        var go = Ui.Row(minutes, new TextBlock { Text = "minutes", VerticalAlignment = VerticalAlignment.Center }, spot, Ui.Btn("Start now", () =>
+        {
+            if (!int.TryParse(minutes.Text, out var m) || m < 1) { _why.Text = "Enter how many minutes it lasts."; return; }
+            _why.Text = vm.StartEvent(p, m, spot.Text ?? "");
+        }, true));
+        box.Children.Add(go);
+        Ui.Detach(_why);
+        box.Children.Add(_why);
+        return Look.Card(box);
     }
 
     void Show()
@@ -34,6 +84,7 @@ public class EventsPage : UserControl, IServerTab
         var vm = _vm!;
         var now = DateTime.Now;
         _lines.Children.Clear();
+        _lines.Children.Add(Party(vm));
         if (vm.Entry.Schedules.Count == 0)
             _lines.Children.Add(new StackPanel { Spacing = 6, Children = { Look.Title("Nothing is planned"), Look.Text("Add a backup, restart, message or command on the right.") } });
         foreach (var t in vm.Entry.Schedules.ToList()) _lines.Children.Add(Line(vm, t, now));
@@ -52,6 +103,7 @@ public class EventsPage : UserControl, IServerTab
         "Backup" => ("save", "Back up the server", "Goes in the backups folder"),
         "Restart" => ("undo", "Restart the server", "Only if it's running"),
         "Broadcast" => ("chat", "Tell everyone", $"\"{t.Text}\""),
+        "Event" => ("bolt", $"Start {PartyEvent.Find(t.Text)?.Name ?? "an event"}", "Only if someone is playing"),
         _ => ("term", "Run a command", t.Text),
     };
 
@@ -74,7 +126,7 @@ public class EventsPage : UserControl, IServerTab
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 10), Children = { top, Look.At(right, 1) } };
         var run = new Grid { ColumnDefinitions = new ColumnDefinitions("5*,3*,5*"), Children =
         {
-            Look.At(wire, 1), Block("clock", "When", t.Daily ? $"Every day at {t.Time}" : t.EveryMinutes == 1 ? "Every minute" : $"Every {t.EveryMinutes} minutes", ""), Look.At(Block(icon, "Then", title, text), 2),
+            Look.At(wire, 1), Block("clock", "When", t.Once is { } once ? $"Once, {once:d MMM} at {once:t}" : t.Daily ? $"Every day at {t.Time}" : t.EveryMinutes == 1 ? "Every minute" : $"Every {t.EveryMinutes} minutes", ""), Look.At(Block(icon, "Then", title, text), 2),
         } };
         return new StackPanel { Children = { head, run } };
     }
@@ -90,17 +142,32 @@ public class EventsPage : UserControl, IServerTab
     Control AddForm()
     {
         var kind = new ComboBox { ItemsSource = KindNames, SelectedIndex = 2, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var when = new ComboBox { ItemsSource = new[] { "Every day at", "Every so many minutes" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var when = new ComboBox { ItemsSource = new[] { "Every day at", "Every so many minutes", "Once, on" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var time = new TextBox { Text = "04:00" };
         var text = new TextBox { Watermark = "Message", IsVisible = false };
+        var party = new ComboBox { ItemsSource = PartyEvent.All.Select(e => e.Name).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch, IsVisible = false };
+        var spot = new TextBox { Watermark = "Spot: player name or x y z", IsVisible = false };
+        void Spots() { party.IsVisible = kind.SelectedIndex == 4; spot.IsVisible = party.IsVisible && PartyEvent.All[party.SelectedIndex].Spot != Spot.None; }
+        party.SelectionChanged += (_, _) => Spots();
         ToolTip.SetTip(time, "24-hour time (18:30 or 18:30:15 with seconds), or 6:30 PM");
-        kind.SelectionChanged += (_, _) => { text.IsVisible = kind.SelectedIndex is 1 or 3; text.Watermark = kind.SelectedIndex == 1 ? "Message" : "Command"; };
-        when.SelectionChanged += (_, _) => time.Text = when.SelectedIndex == 0 ? "04:00" : "60";
+        kind.SelectionChanged += (_, _) => { Spots(); text.IsVisible = kind.SelectedIndex is 1 or 3; text.Watermark = kind.SelectedIndex == 1 ? "Message" : "Command"; };
+        when.SelectionChanged += (_, _) => time.Text = when.SelectedIndex switch { 0 => "04:00", 1 => "60", _ => $"{DateTime.Today.AddDays(1):yyyy-MM-dd} 18:00" };
         var add = Ui.Btn("Add it", () =>
         {
             if (_vm is not { } vm) return;
             var t = new ScheduledTask { Kind = Kinds[kind.SelectedIndex], Daily = when.SelectedIndex == 0, Text = text.Text?.Trim() ?? "" };
-            if (t.Daily)
+            if (t.Kind == "Event")
+            {
+                var p = PartyEvent.All[party.SelectedIndex];
+                (t.Text, t.Spot) = (p.Id, (spot.Text ?? "").Trim());
+                if (p.Spot != Spot.None && !PartyEvent.IsSpot(t.Spot)) { _error.Text = "Type a player name, or x y z, for the spot."; return; }
+            }
+            if (when.SelectedIndex == 2)
+            {
+                if (!DateTime.TryParse(time.Text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var on) || on <= DateTime.Now) { _error.Text = "Use a date and time still to come, like 2027-01-02 18:00."; return; }
+                (t.Once, t.Daily) = (on, false);
+            }
+            else if (t.Daily)
             {
                 // 24-hour first; "6:30 PM" style also works.
                 var input = (time.Text ?? "").Trim();
@@ -117,7 +184,7 @@ public class EventsPage : UserControl, IServerTab
             Show();
         }, true);
         (add.HorizontalAlignment, add.HorizontalContentAlignment, add.Height, add.CornerRadius) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center, 40, new CornerRadius(0));
-        return new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0), Children = { Look.Text("Plan something", 16), kind, when, time, text, _error, add } };
+        return new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0), Children = { Look.Text("Plan something", 16), kind, party, spot, when, time, text, _error, add } };
     }
 }
 

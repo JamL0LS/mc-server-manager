@@ -58,6 +58,11 @@ public partial class ServerViewModel : ObservableObject
     readonly Func<IEnumerable<ServerViewModel>> _all;
     DateTime _lastPoll;
     bool _tickSupported = true;
+    DiscordChat? _chat;
+    bool _polling, _chatWarned;
+    /// <summary>The event running on this server, if any.</summary>
+    public EventRun? Event { get; private set; }
+    [ObservableProperty] private string _eventText = "";
 
     public ObservableCollection<LogLine> Lines { get; } = [];
     public ObservableCollection<double> MsptHistory { get; } = [];
@@ -120,15 +125,17 @@ public partial class ServerViewModel : ObservableObject
             RestartCommand.NotifyCanExecuteChanged();
             KillCommand.NotifyCanExecuteChanged();
             SendCommand.NotifyCanExecuteChanged();
-            if (Process.State == ServerState.Running) _ = Discord.Send(Entry.DiscordWebhook, $"🟢 **{Entry.Name}** is online.");
+            if (Process.State == ServerState.Running) Tell($"🟢 **{Entry.Name}** is online.");
+            if (Process.State == ServerState.Running && Entry.EventLeftover) ClearEvent();
+            if (Process.State is ServerState.Stopping or ServerState.Stopped) { Event = null; EventText = ""; _chat = null; }
             if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); }
         });
         Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
         {
-            if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, $"🔴 **{Entry.Name}** stopped."); return; }
+            if (byUser || code == 0) { Tell($"🔴 **{Entry.Name}** stopped."); return; }
             var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
             CrashText = $"It crashed at {DateTime.Now:t}. {r.Summary}";
-            _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
+            Tell($"💥 **{Entry.Name}** crashed. {r.Summary}");
             Crashed?.Invoke(this, r);
         });
         OnlinePlayers.CollectionChanged += (_, _) => OnPropertyChanged(nameof(PlayingText));
@@ -144,6 +151,76 @@ public partial class ServerViewModel : ObservableObject
         // Batch console updates so a chatty server doesn't freeze the window.
         _flush = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => Flush());
         _flush.Start();
+        new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => TickEvent()).Start();
+        new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => _ = PollDiscord()).Start();
+    }
+
+    async void Tell(string message)
+    {
+        var problem = await DiscordChat.Tell(Entry, message);
+        if (problem != "" && !_chatWarned) { _chatWarned = true; Log($"Discord: {problem}"); }
+    }
+
+    async Task PollDiscord()
+    {
+        if (_polling || !IsRunning || !Entry.DiscordChat || !Entry.HasDiscordBot) return;
+        if (_chat?.Token != Entry.DiscordBotToken || _chat.Channel != Entry.DiscordChannel) (_chat, _chatWarned) = (new(Entry.DiscordBotToken, Entry.DiscordChannel), false);
+        _polling = true;
+        try
+        {
+            foreach (var m in await _chat.Poll())
+            {
+                if (m.FromBot || !IsRunning) continue;
+                if (m.Text != "") Process.Send(DiscordChat.Tellraw(m), echo: false);
+                else if (!_chatWarned) { _chatWarned = true; Log("Discord: a message arrived without its text. Turn on Message Content Intent for your bot (Share page, Discord)."); }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (!_chatWarned) { _chatWarned = true; Log($"Discord: {ex.Message}"); }
+        }
+        finally { _polling = false; }
+    }
+
+    /// <summary>Starts an event. Returns why it can't, or "".</summary>
+    public string StartEvent(PartyEvent e, int minutes, string spot)
+    {
+        if (!IsRunning) return "Start the server first.";
+        if (Event != null) return $"{Event.Event.Name} is still running.";
+        if (OnlinePlayers.Count == 0) return "Nobody is playing.";
+        try { Event = new EventRun(e, minutes, spot, DateTime.Now, c => Process.Send(c, echo: false), () => OnlinePlayers.ToList()); }
+        catch (ArgumentException ex) { return ex.Message; }
+        Entry.EventLeftover = true;
+        _save();
+        EventText = Event.Status(DateTime.Now);
+        Log($"Event started: {e.Name}");
+        Tell($"🎉 **{e.Name}** is starting on **{Entry.Name}**!");
+        return "";
+    }
+
+    public void StopEvent()
+    {
+        Event?.Stop();
+        TickEvent();
+    }
+
+    void ClearEvent()
+    {
+        foreach (var c in PartyEvent.Cleanup) Process.Send(c, echo: false);
+        Entry.EventLeftover = false;
+        _save();
+    }
+
+    void TickEvent()
+    {
+        if (Event is not { } run || !IsRunning) return;
+        run.Tick(DateTime.Now);
+        if (!run.Done) { EventText = run.Status(DateTime.Now); return; }
+        Event = null;
+        EventText = "";
+        Entry.EventLeftover = false;
+        _save();
+        Log($"Event over: {run.Event.Name}");
     }
 
     void UpdateUsage()
@@ -186,18 +263,25 @@ public partial class ServerViewModel : ObservableObject
                 continue;
             }
             if (polling && LogParse.IsTickQueryOutput(line)) continue;
+            if (Event is { } run)
+            {
+                run.OnLine(line);
+                if (EventRun.IsNoise(LogParse.Message(line))) continue;
+            }
+            if (Entry.DiscordChat && Entry.HasDiscordBot && LogParse.Chat(line) is { } said)
+                Tell($"**{DiscordChat.Clean(said.Name)}**: {DiscordChat.Clean(said.Text)}");
             if (LogParse.IsCantKeepUp(line)) LagAt = DateTime.Now;
             if (LogParse.IsCantKeepUp(line)) LagWarning = $"⚠ Lag spike at {DateTime.Now:t}. The server fell behind.";
             if (LogParse.Joined(line) is { } j)
             {
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
                 Waiting.Remove(j);
-                if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
+                if (Entry.DiscordJoins) Tell($"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
             {
                 OnlinePlayers.Remove(l);
-                if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
+                if (Entry.DiscordJoins) Tell($"⬅️ {l} left **{Entry.Name}**");
             }
             else if (LogParse.Refused(line) is { } r)
             {
@@ -386,6 +470,9 @@ public partial class ServerViewModel : ObservableObject
                 Process.Send("say Restarting in 10 seconds...");
                 await Task.Delay(TimeSpan.FromSeconds(10));
                 await Process.Restart();
+                break;
+            case "Event" when running && PartyEvent.Find(t.Text) is { } party:
+                if (StartEvent(party, t.Minutes > 0 ? t.Minutes : party.Minutes, t.Spot) is { Length: > 0 } why) Log($"{party.Name} didn't start. {why}");
                 break;
             case "Backup":
                 BusyText = "Scheduled backup...";

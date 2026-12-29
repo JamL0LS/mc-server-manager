@@ -106,7 +106,7 @@ class TodayPage : UserControl, IServerTab
         if (vm.LagAt is { } lag) lines.Add(["It", new Link("fell behind", Biome.Lag), $"at {lag:t}."]);
         var now = DateTime.Now;
         if (vm.Entry.Schedules.Select(t => (Task: t, At: t.NextRun(now))).Where(t => t.At != null).OrderBy(t => t.At).FirstOrDefault() is { At: { } at } next)
-            lines.Add(["The next", new Link(next.Task.Kind switch { "Backup" => "backup", "Restart" => "restart", "Broadcast" => "message", _ => "command" }, Biome.Events), $"is {When(at, now)}."]);
+            lines.Add(["The next", new Link(next.Task.Kind switch { "Backup" => "backup", "Restart" => "restart", "Broadcast" => "message", "Event" => "party event", _ => "command" }, Biome.Events), $"is {When(at, now)}."]);
         lines.Add(_lastBackup is { } b ? ["The last", new Link("backup", Biome.World), $"was made {When(b, now)}."] : ["There is no", new Link("backup", Biome.World), "yet."]);
         lines.Add(["See how", new Link("friends can join", Biome.Connect), "."]);
         return (title, lines);
