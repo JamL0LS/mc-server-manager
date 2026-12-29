@@ -39,9 +39,7 @@ public partial class MainWindow : Window
         {
             AppUpdate.CleanUp();
             PhonePanel.Apply(Vm);
-            foreach (var s in Vm.Servers)
-                try { PackHost.Register(s.Entry, AppSettings.Current.PackPort); }
-                catch (Exception ex) when (ex is System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException) { s.Log($"Couldn't hand out the resource pack: {ex.Message}"); }
+            Vm.ServePacks();
             if (Vm.Hub != null) ShowHub(true); // the app opens on the hub
             try { if (await AppUpdate.Check() is { } r) ShowUpdate(r); } catch (Exception) { } // offline: stay quiet
         };
@@ -518,6 +516,7 @@ public partial class MainWindow : Window
                 Say("");
             }
             var rel = _release!;
+            if (Vm.Servers.Any(s => s.IsBusy)) { Say("Wait for the current job to finish, then update."); return; }
             var notes = rel.Notes.Length > 1500 ? rel.Notes[..1500] + "..." : rel.Notes;
             if (Vm.Servers.Any(s => !s.IsStopped))
                 notes += "\n\nYour running servers will be stopped first.";
@@ -586,7 +585,15 @@ public partial class MainWindow : Window
     {
         var running = Vm.Servers.Where(s => !s.IsStopped).ToList();
         if (_closingHandled) return;
-        if (Tray.Hide(running.Count > 0 || Vm.Servers.Any(s => s.Asleep))) // a sleeping server needs the app to wake it { e.Cancel = true; return; }
+        if (e.CloseReason == WindowCloseReason.OSShutdown && running.Count == 0 && !Vm.Servers.Any(s => s.IsBusy)) return; // never hold Windows up
+        // A sleeping server needs the app to wake it, and a job that is changing files must not be cut off.
+        if (Tray.Hide(running.Count > 0 || Vm.Servers.Any(s => s.Asleep || s.IsBusy))) { e.Cancel = true; return; }
+        if (Vm.Servers.FirstOrDefault(s => s.IsBusy) is { } busy)
+        {
+            e.Cancel = true;
+            await Dialogs.Message(this, "Wait a moment", $"{busy.Name} is still busy ({busy.BusyText}). Close the app when that has finished.");
+            return;
+        }
         if (running.Count == 0) return;
         e.Cancel = true;
         var choice = await Dialogs.Choose(this, "Servers are still running",

@@ -86,11 +86,14 @@ public static class Trim
                 pct?.Report((double)done++ / total);
                 var data = File.ReadAllBytes(path);
                 if (data.Length < 8192) continue;
+                // Rewrite leaves a broken file as it is, so its animals and job sites must stay too.
+                var broken = Enumerable.Range(0, 1024).Any(i => BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(i * 4)) is var loc && loc != 0
+                    && ((loc >>> 8) < 2 || (loc >>> 8) * 4096L >= data.Length || (loc & 0xFF) == 0));
                 for (int i = 0; i < 1024; i++)
                 {
                     if (BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(i * 4)) == 0) continue;
                     int cx = rx * 32 + i % 32, cz = rz * 32 + i / 32;
-                    all.Add((cx, cz));
+                    if (!broken) all.Add((cx, cz));
                     if (InhabitedTicks(data, i) is { } ticks && ticks < minSeconds * 20L && !Near(cx, cz, 0, 0) && !Near(cx, cz, sx >> 4, sz >> 4)) continue;
                     for (int x = -Margin; x <= Margin; x++)
                         for (int z = -Margin; z <= Margin; z++) keep.Add((cx + x, cz + z));

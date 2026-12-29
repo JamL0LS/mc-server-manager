@@ -1,4 +1,4 @@
-# Test report: hub extras (v0.9.4)
+# Test report: hub extras (v0.9.5)
 
 `dotnet test`: 141 passed, 0 failed. Hub page checked in a headless screenshot on Linux, including dragging a lock onto a portal.
 

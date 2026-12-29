@@ -1,4 +1,4 @@
-# Hub wires, locks, games, stage and trophy hall (v0.9.4)
+# Hub wires, locks, games, stage and trophy hall (v0.9.5)
 
 - **Wires**: drag Button or Players waiting onto a portal. Start, stop (only when empty) or open the portal. A button holds it open 5 minutes.
 - **Locks**: whitelisted players, open hours, key item (Give key). Portal only, not the server's address.

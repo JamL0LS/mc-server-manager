@@ -23,7 +23,7 @@ static class Tray
         (_desktop, _window) = (desktop, window);
         desktop.ShutdownMode = ShutdownMode.OnMainWindowClose; // hiding the window keeps the app running
         if (!hidden) desktop.MainWindow = window;
-        else PhonePanel.Apply(Vm); // the window isn't opened, so it can't do this itself
+        else { PhonePanel.Apply(Vm); Vm.ServePacks(); } // the window isn't opened, so it can't do these itself
 
         var open = new NativeMenuItem("Open");
         open.Click += (_, _) => Show();
@@ -70,6 +70,12 @@ static class Tray
     static async Task Quit(bool ask)
     {
         if (_quitting) return;
+        if (ask && Vm.Servers.FirstOrDefault(s => s.IsBusy) is { } busy)
+        {
+            Show();
+            await Dialogs.Message(_window!, "Wait a moment", $"{busy.Name} is still busy ({busy.BusyText}). Quit when that has finished.");
+            return;
+        }
         var running = Vm.Servers.Where(s => !s.IsStopped).ToList();
         if (ask && running.Count > 0)
         {

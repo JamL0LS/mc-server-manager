@@ -24,7 +24,8 @@ public partial class MainViewModel
         if (k.Joining && k.Player != "")
         {
             if (_knocks.Count > 500) _knocks.Clear(); // names aren't checked yet, so don't keep any number of them
-            _knocks[k.Player] = k;
+            // Names aren't checked at the door, so a stranger must not change where someone already playing gets sent.
+            if (!Servers.Any(s => s.OnlinePlayers.Contains(k.Player, StringComparer.OrdinalIgnoreCase))) _knocks[k.Player] = k;
             if (_picks.Remove(k.Player, out var pick) && pick.Until > DateTime.Now) return DoorRules.Decide(k with { Host = pick.Door }, Connected, AppSettings.Current.DoorDefault);
         }
         return DoorRules.Decide(k, Connected, AppSettings.Current.DoorDefault);

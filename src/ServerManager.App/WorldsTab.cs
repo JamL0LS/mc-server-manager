@@ -173,6 +173,7 @@ public class WorldsTab : UserControl, IServerTab
     async Task Run(string doing, Func<Task<string>> work)
     {
         var vm = _vm!;
+        if (vm.IsBusy) { _status.Text = "Wait for the current job to finish."; _status.IsVisible = true; return; }
         vm.BusyText = doing;
         vm.Log(doing);
         _status.Text = doing;

@@ -10,7 +10,7 @@ namespace ServerManager.Core;
 public static partial class Hub
 {
     // The player's name is read from the start of the line, so typing the same words into chat does nothing.
-    const string Head = @"^(?:\[[^\]]*\] ?)+:? ?(?:\[Not Secure\] )?";
+    const string Head = @"^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] )?";
     [GeneratedRegex(Head + @"\[(\.?\w{2,16})\] mcsm:(portal|key|button|start|done):(\w{1,12})\s*$")] private static partial Regex SaidRx();
 
     /// <summary>What the datapack reported a player did.</summary>
