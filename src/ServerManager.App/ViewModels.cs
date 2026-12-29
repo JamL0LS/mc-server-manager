@@ -101,6 +101,33 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     /// <summary>When the server last fell behind, and why it last crashed, for the Today page.</summary>
     public DateTime? LagAt { get; private set; }
     public string CrashText { get; private set; } = "";
+    /// <summary>What the last "find the cause" run found, or why it found nothing.</summary>
+    [ObservableProperty] private LagReport? _lagReport;
+    [ObservableProperty] private string _lagStatus = "";
+    public bool CheckingLag { get; private set; }
+
+    /// <summary>Records ten seconds with Minecraft's own profiler and reads the result.</summary>
+    public async Task FindLag()
+    {
+        if (CheckingLag || !IsRunning) return;
+        CheckingLag = true;
+        LagReport = null;
+        LagStatus = "Watching the server for 10 seconds...";
+        try
+        {
+            var since = DateTime.Now.AddSeconds(-1);
+            Process.Send("perf start", echo: false);
+            // The server stops by itself after 10 seconds, then writes the file.
+            for (int i = 0; i < 40 && LagReport == null && IsRunning; i++)
+            {
+                await Task.Delay(1000);
+                if (i >= 9) LagReport = LagProfile.Newest(Entry.Folder, since);
+            }
+            LagStatus = LagReport != null ? "" : IsRunning ? "The app got nothing it could read from the server. This needs Minecraft 1.17 or newer." : "The server stopped before it finished.";
+        }
+        finally { CheckingLag = false; OnPropertyChanged(nameof(CheckingLag)); }
+    }
+
     /// <summary>The latest thing worth knowing, shown in the command bar.</summary>
     [ObservableProperty] private string _lastNote = "";
     /// <summary>What the server uses now: CPU in percent, memory in GB.</summary>
@@ -159,7 +186,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             if (Process.State is ServerState.Stopping or ServerState.Stopped) { Event = null; EventText = ""; _chat = null; }
             // Geyser writes its settings on its very first start, so point it at Floodgate then and have it read them again.
             if (Process.State == ServerState.Running && Entry.Crossplay && Crossplay.UseFloodgate(Entry)) Process.Send("geyser reload");
-            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); }
+            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); LagReport = null; LagStatus = ""; }
         });
         Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
         {
