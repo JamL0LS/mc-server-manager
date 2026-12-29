@@ -1,0 +1,36 @@
+# Push to the `nightly` branch (or Run workflow) to build the .exe and replace the `nightly` pre-release.
+# Only apps with "Nightly builds" turned on are offered it.
+name: Nightly
+on:
+  push:
+    branches: [nightly]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: nightly
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    env:
+      AVALONIA_TELEMETRY_OPTOUT: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 20
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test
+      # The run number is the fourth version part, so every nightly is newer than the one before.
+      - id: ver
+        run: echo "v=$(grep -oP '(?<=<Version>)[^<]+' src/ServerManager.App/ServerManager.App.csproj).$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - run: dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish -p:PublishReadyToRun=true -p:Version=${{ steps.ver.outputs.v }}
+      # One rolling release: the tag has to move to this commit, so delete and create again.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -10 --format='- %s' > notes.md
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly publish/MCServerManager.exe --prerelease --target "$GITHUB_SHA" \
+            --title "v${{ steps.ver.outputs.v }}" --notes-file notes.md

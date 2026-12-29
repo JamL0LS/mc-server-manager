@@ -58,6 +58,8 @@ public class AppSettings
     public string Notifications { get; set; } = "Everything";
     /// <summary>Servers run at a lower priority, so a game on the same PC comes first.</summary>
     public bool GamingMode { get; set; }
+    /// <summary>Offer nightly builds. Null until chosen: a nightly copy stays on them.</summary>
+    public bool? Nightly { get; set; }
 
     /// <summary>Where players download hosted resource packs from.</summary>
     public int PackPort { get; set; } = 8765;

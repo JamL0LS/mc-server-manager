@@ -465,10 +465,20 @@ public partial class MainWindow : Window
             pick.SelectionChanged += (_, _) => { AppSettings.Current.GameTextures = pick.SelectedIndex == 0; AppSettings.Current.Save(); _ = Game.Load(); };
             textures = pick;
         }
+        var nightly = new CheckBox { Content = "Offer them", IsChecked = AppUpdate.Nightly };
+        nightly.IsCheckedChanged += (_, _) =>
+        {
+            AppSettings.Current.Nightly = nightly.IsChecked == true;
+            AppSettings.Current.Save();
+            _release = null; // found on the other channel: check again
+            _updateStatus.Text = "";
+            ShowUpdateButton();
+        };
         var section = new StackPanel { Spacing = 8, Children =
         {
             Look.Row("phone", "Phone panel", "Control your servers from your phone", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
             Look.Row("undo", "App updates", $"You have v{AppUpdate.Current}", _updateStatus, _updateButton),
+            Look.Row("undo", "Nightly builds", "Quick fixes early, less tested", nightly),
             Look.Row("box", "Textures", Game.Jar == "" ? "Minecraft isn't on this PC, or somewhere else" : $"Found Minecraft {Game.Version} on this PC", textures),
             Look.Row("map", "Backgrounds", Game.Blocks == null ? "Only with Minecraft's textures" : "What's behind each page", backgrounds),
             Look.Row("bell", "Sounds", "Each page has its own block sound", volume),
