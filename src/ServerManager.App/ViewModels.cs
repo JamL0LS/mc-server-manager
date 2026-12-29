@@ -54,8 +54,8 @@ public partial class MainViewModel : ObservableObject
     public void ServePacks()
     {
         foreach (var s in Servers)
-            try { PackHost.Register(s.Entry, AppSettings.Current.PackPort); }
-            catch (Exception ex) when (ex is System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException) { s.Log($"Couldn't hand out the resource pack: {ex.Message}"); }
+            try { PackHost.Register(s.Entry); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { s.Log($"Couldn't hand out the resource pack: {ex.Message}"); }
     }
 
     public void Save() => ServerRegistry.Save(Servers.Select(s => s.Entry));
@@ -536,9 +536,11 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             return;
         }
         PortConflict = "";
-        if (PackHost.IsHosting(Entry) && await WorldTools.Host(Entry) is { } host) // the public IP may have changed
+        if (PackHost.IsHosting(Entry) && Entry.DoorName == "")
+            Log("Players can't get your resource pack. Choose it again under Connect > Resource pack.");
+        else if (PackHost.IsHosting(Entry) && await WorldTools.Host(Entry) is { } host) // the public IP may have changed
         {
-            PackHost.Readdress(Entry, host, AppSettings.Current.PackPort);
+            PackHost.Readdress(Entry, host);
             if (Process.State != ServerState.Stopped || IsBusy) return; // changed while we looked
         }
         _tickSupported = true;

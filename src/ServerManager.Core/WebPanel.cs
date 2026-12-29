@@ -89,7 +89,7 @@ public record HttpReq(string Method, string Path, string Query, Dictionary<strin
             .ToDictionary(g => g.Key, g => g.First().Length > 1 ? Uri.UnescapeDataString(g.First()[1].Replace('+', ' ')) : "");
 }
 
-public record HttpResp(int Status, string ContentType, string Body, Dictionary<string, string>? Headers = null, string? File = null)
+public record HttpResp(int Status, string ContentType, string Body, Dictionary<string, string>? Headers = null)
 {
     public static HttpResp Json(string json) => new(200, "application/json", json);
     public static HttpResp Text(int status, string text) => new(status, "text/plain; charset=utf-8", text);
@@ -133,19 +133,16 @@ public sealed class MiniHttp : IDisposable
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         var stream = client.GetStream();
         HttpResp resp;
-        var head = false;
         try
         {
             var req = await Read(stream, ((IPEndPoint)client.Client.RemoteEndPoint!).Address, timeout.Token);
             if (req == null) return;
-            head = req.Method == "HEAD";
             try { resp = await _handler(req); }
             catch (Exception ex) { resp = HttpResp.Text(500, ex.Message); }
         }
         catch (InvalidDataException ex) { resp = HttpResp.Text(400, ex.Message); }
         catch (Exception) { return; } // dropped connection or timeout
-        if (resp.File != null) timeout.CancelAfter(TimeSpan.FromMinutes(10)); // a big file over a slow line
-        try { await Write(stream, resp, head, timeout.Token); } catch (Exception) { }
+        try { await Write(stream, resp, timeout.Token); } catch (Exception) { }
     }
 
     static async Task<HttpReq?> Read(NetworkStream s, IPAddress remote, CancellationToken ct)
@@ -185,19 +182,16 @@ public sealed class MiniHttp : IDisposable
         return -1;
     }
 
-    static async Task Write(NetworkStream s, HttpResp r, bool headOnly, CancellationToken ct)
+    static async Task Write(NetworkStream s, HttpResp r, CancellationToken ct)
     {
         var body = Encoding.UTF8.GetBytes(r.Body);
-        using var file = r.File == null ? null : new FileStream(r.File, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         var sb = new StringBuilder($"HTTP/1.1 {r.Status} {(r.Status < 400 ? "OK" : "Error")}\r\n");
-        sb.Append($"Content-Type: {r.ContentType}\r\nContent-Length: {file?.Length ?? body.Length}\r\nConnection: close\r\n");
+        sb.Append($"Content-Type: {r.ContentType}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n");
         sb.Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n");
         foreach (var (k, v) in r.Headers ?? []) sb.Append($"{k}: {v}\r\n");
         sb.Append("\r\n");
         await s.WriteAsync(Encoding.ASCII.GetBytes(sb.ToString()), ct);
-        if (headOnly) return;
-        if (file != null) await file.CopyToAsync(s, ct);
-        else await s.WriteAsync(body, ct);
+        await s.WriteAsync(body, ct);
     }
 
     public void Dispose()
