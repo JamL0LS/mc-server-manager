@@ -12,6 +12,8 @@ public static partial class Installers
     const string NeoMaven = "https://maven.neoforged.net";
     const string CalciteSite = "https://calcite.commonpowered.com";
 
+    const string PaperApi = "https://fill.papermc.io/v3/projects/paper";
+
     static JsonArray? _mojangVersions;
     static List<string>? _neoVersions;
 
@@ -36,6 +38,8 @@ public static partial class Installers
                     .Select(Versions.NeoForgeToMc).Distinct().ToList();
             case ServerType.Calcite:
                 return [(await CalciteLatest()).mc];
+            case ServerType.Paper:
+                return PaperVersions(await PaperJson(PaperApi), snapshots);
             default:
                 return [];
         }
@@ -57,6 +61,35 @@ public static partial class Installers
             default:
                 return [];
         }
+    }
+
+    // PaperMC turns away requests that don't say which program they are from.
+    static async Task<JsonNode> PaperJson(string url)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        req.Headers.UserAgent.ParseAdd($"MCServerManager/1.0 (https://github.com/{AppUpdate.Repo})");
+        using var resp = await Http.Client.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+        return JsonNode.Parse(await resp.Content.ReadAsStringAsync())!;
+    }
+
+    /// <summary>Versions from Paper's project answer, newest first. It groups them: {"1.21": ["1.21.1", ...]}.</summary>
+    public static List<string> PaperVersions(JsonNode project, bool snapshots)
+    {
+        var list = project["versions"]!.AsObject().SelectMany(g => g.Value!.AsArray().Select(v => (string)v!))
+            .Where(v => snapshots || !v.Contains('-')).ToList();
+        list.Sort(Versions.CompareDesc);
+        return list;
+    }
+
+    /// <summary>The newest finished build. A brand new Minecraft version only has experimental ones, so then the newest of those.</summary>
+    public static (int build, string url, string sha256, bool stable) PaperBuild(JsonArray builds)
+    {
+        static bool Stable(JsonNode b) => (string?)b["channel"] is "STABLE" or "RECOMMENDED";
+        var best = builds.Select(b => b!).OrderByDescending(Stable).ThenByDescending(b => (int)b["id"]!).FirstOrDefault()
+            ?? throw new InvalidOperationException("Paper has no build for this Minecraft version yet.");
+        var file = best["downloads"]!["server:default"]!;
+        return ((int)best["id"]!, (string)file["url"]!, (string)file["checksums"]!["sha256"]!, Stable(best));
     }
 
     static async Task<List<string>> NeoVersions()
@@ -141,6 +174,18 @@ public static partial class Installers
                 if (code != 0) throw new InvalidOperationException($"The NeoForge installer failed (exit code {code}). See the log above.");
                 File.Delete(installer);
                 e.Jar = "";
+                break;
+            }
+            case ServerType.Paper:
+            {
+                status.Report($"Looking up Paper for {e.McVersion}...");
+                var (build, url, sha256, stable) = PaperBuild((await PaperJson($"{PaperApi}/versions/{e.McVersion}/builds")).AsArray());
+                if (!stable) log($"[Manager] Paper for {e.McVersion} is still experimental. Back up often.");
+                status.Report($"Downloading Paper {e.McVersion} build {build}...");
+                await Http.Download(url, Path.Combine(e.Folder, "paper.jar"), pct, sha256);
+                e.Jar = "paper.jar";
+                e.LoaderVersion = $"build {build}";
+                e.JavaMajor = await JavaFor(e.McVersion);
                 break;
             }
             case ServerType.Calcite:

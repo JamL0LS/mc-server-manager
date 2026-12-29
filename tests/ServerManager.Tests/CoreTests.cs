@@ -51,12 +51,12 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
-    public void DetectsPaperAsCustomJar()
+    public void DetectsPaper()
     {
         var d = Sub("p");
         MakeJar(Path.Combine(d, "paper-1.21.4.jar"), """{"id":"1.21.4"}""", "io/papermc/paperclip/Main.class");
         var r = Detector.Detect(d);
-        Assert.Equal(ServerType.CustomJar, r.Type);
+        Assert.Equal(ServerType.Paper, r.Type);
         Assert.Equal("paper-1.21.4.jar", r.Jar);
     }
 
@@ -197,6 +197,47 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task GamingModeLowersTheServersPriority()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var java = FakeJava();
+        var sp = new ServerProcess(new ServerEntry { Folder = _dir, Type = ServerType.Vanilla, Jar = "x.jar" })
+        { ResolveJava = _ => Task.FromResult<string?>(java), LowPriority = true };
+        await sp.Start();
+        await WaitFor(() => sp.State == ServerState.Running);
+        Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, sp.Priority);
+        await sp.Stop();
+        await WaitFor(() => sp.State == ServerState.Stopped);
+        Assert.Null(sp.Priority);
+    }
+
+    [Fact]
+    public async Task ASecondCopyOnlyShowsTheFirst()
+    {
+        var name = "mcsm-test-" + Guid.NewGuid().ToString("N")[..8];
+        using var first = SingleInstance.Claim(name);
+        Assert.NotNull(first);
+        var shown = 0;
+        first.Opened += () => Interlocked.Increment(ref shown);
+        Assert.Null(SingleInstance.Claim(name, quiet: true));
+        await Task.Delay(300);
+        Assert.Null(SingleInstance.Claim(name));
+        await WaitFor(() => shown == 1);
+        first.Dispose();
+        using var next = SingleInstance.Claim(name);
+        Assert.NotNull(next);
+    }
+
+    [Fact]
+    public void PopUpWordsStayOutOfTheScript()
+    {
+        var psi = Toast.Build("$(calc)'", new string('a', 300));
+        Assert.DoesNotContain(psi.ArgumentList, a => a.Contains("calc"));
+        Assert.Equal("$(calc)'", psi.Environment["MCSM_TITLE"]);
+        Assert.Equal(203, psi.Environment["MCSM_TEXT"]!.Length);
+    }
+
+    [Fact]
     public async Task StopWhilePreparingJavaCancelsTheStart()
     {
         if (OperatingSystem.IsWindows()) return;
@@ -210,6 +251,25 @@ public class CoreTests : IDisposable
         await Task.Delay(300);
         Assert.Equal(ServerState.Stopped, sp.State);
         Assert.Null(sp.Usage());
+    }
+
+    [Fact]
+    public async Task StopWhileLoadingClosesAtOnceAndStaysOff()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var java = FakeJava();
+        File.WriteAllText(java, "#!/bin/sh\nsleep 30\n"); // never finishes loading and never reads "stop"
+        var sp = new ServerProcess(new ServerEntry { Folder = _dir, Type = ServerType.Vanilla, Jar = "x.jar", AutoRestart = true })
+        { ResolveJava = _ => Task.FromResult<string?>(java), RestartDelay = TimeSpan.FromMilliseconds(50) };
+        bool? byUser = null;
+        sp.Exited += (_, u) => byUser = u;
+        await sp.Start();
+        Assert.True(sp.CanCancelStart);
+        await sp.Stop();
+        await WaitFor(() => byUser != null);
+        Assert.True(byUser);
+        await Task.Delay(300);
+        Assert.Equal(ServerState.Stopped, sp.State);
     }
 
     [Fact]

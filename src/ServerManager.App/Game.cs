@@ -233,7 +233,7 @@ static class Items
 class Backdrop : Control
 {
     // One block per page for the wall.
-    static readonly string[] Walls = ["blue_ice", "deepslate_tiles", "netherrack", "cherry_leaves", "grass_block_top", "end_stone", "stone_bricks", "prismarine_bricks", "terracotta"];
+    static readonly string[] Walls = ["blue_ice", "deepslate_tiles", "netherrack", "cherry_leaves", "grass_block_top", "end_stone", "tuff_bricks", "stone_bricks", "prismarine_bricks", "terracotta"];
     static readonly LinearGradientBrush Fade = new() { StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(0, 1, RelativeUnit.Relative), GradientStops = { new(Colors.Black, 0), new(Colors.Transparent, .72) } };
 
     record Picture(IImage Image, string Key);

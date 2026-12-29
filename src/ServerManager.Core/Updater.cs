@@ -39,6 +39,23 @@ public static class Backups
         return dest;
     }
 
+    /// <summary>
+    /// Deletes the oldest automatic backups past e.KeepBackups, counted per kind, and returns their names.
+    /// Backups you made yourself and the copies from a Nether or End reset are never touched.
+    /// </summary>
+    public static List<string> Prune(ServerEntry e)
+    {
+        var removed = new List<string>();
+        if (e.KeepBackups <= 0 || !Directory.Exists(Dir(e))) return removed;
+        foreach (var kind in new[] { "scheduled", "before-update", "before-restore", "before-trim", "before-rollback" })
+            foreach (var old in Directory.GetFiles(Dir(e), $"{kind}-*.zip").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Skip(e.KeepBackups))
+            {
+                try { File.Delete(old); removed.Add(Path.GetFileName(old)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // tried again next time
+            }
+        return removed;
+    }
+
     public static long SafeSize(string f) { try { return new FileInfo(f).Length; } catch (IOException) { return 0; } }
 }
 
@@ -50,7 +67,7 @@ public static class Updater
     public static async Task<List<ModCheck>> CheckMods(ServerEntry e, string newMc)
     {
         var loader = Modrinth.Loader(e.Type);
-        var dir = Content.ModsDir(e);
+        var dir = Content.AddonsDir(e);
         var mods = Content.ListMods(dir).Where(m => m.Enabled).ToList();
         if (loader == null || mods.Count == 0) return [];
         var hashes = mods.ToDictionary(m => m, m => Modrinth.Sha1(Path.Combine(dir, m.FileName)));
@@ -81,14 +98,14 @@ public static class Updater
         try { await Installers.Install(e, status, pct, log); }
         catch { e.McVersion = oldMc; e.LoaderVersion = oldLoader; throw; }
 
-        var dir = Content.ModsDir(e);
+        var dir = Content.AddonsDir(e);
         foreach (var c in checks)
         {
             if (c.Target != null)
             {
                 status.Report($"Updating {c.Mod.Name}...");
                 var f = c.Target.PrimaryFile;
-                await Http.Download(f.Url, Path.Combine(dir, Modrinth.SafeName(f.Filename)), sha1: f.Sha1);
+                await Http.Download(f.Url, Path.Combine(dir, Modrinth.SafeName(f.Filename)), hash: f.Sha1);
                 if (!string.Equals(Modrinth.SafeName(f.Filename), c.Mod.FileName, StringComparison.OrdinalIgnoreCase))
                     File.Delete(Path.Combine(dir, c.Mod.FileName));
             }

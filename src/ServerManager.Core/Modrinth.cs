@@ -25,15 +25,20 @@ public static class Modrinth
     {
         ServerType.Fabric => "fabric",
         ServerType.NeoForge => "neoforge",
+        ServerType.Paper => "paper",
         _ => null,
     };
 
+    // Paper also runs plugins that only say they are for Spigot or Bukkit.
+    public static string[] Loaders(string loader) => loader == "paper" ? ["paper", "spigot", "bukkit"] : [loader];
+
     public static async Task<List<ModHit>> Search(string query, string projectType, string? loader, string? mc, int limit = 30)
     {
-        var facets = new List<string> { $"[\"project_type:{projectType}\"]" };
-        if (loader != null) facets.Add($"[\"categories:{loader}\"]");
+        // Modrinth files plugins under either type, so for them the loader alone decides.
+        var facets = projectType == "plugin" ? new List<string>() : [$"[\"project_type:{projectType}\"]"];
+        if (loader != null) facets.Add("[" + string.Join(",", Loaders(loader).Select(l => $"\"categories:{l}\"")) + "]");
         if (mc != null) facets.Add($"[\"versions:{mc}\"]");
-        if (projectType == "mod") facets.Add("[\"server_side:required\",\"server_side:optional\"]");
+        if (projectType is "mod" or "plugin") facets.Add("[\"server_side:required\",\"server_side:optional\"]");
         var url = $"{Api}/search?limit={limit}&index=relevance&query={Uri.EscapeDataString(query)}" +
                   $"&facets={Uri.EscapeDataString("[" + string.Join(",", facets) + "]")}";
         var j = await Http.GetJson(url);
@@ -46,7 +51,7 @@ public static class Modrinth
     {
         var url = $"{Api}/project/{projectId}/version";
         var q = new List<string>();
-        if (loader != null) q.Add("loaders=" + Uri.EscapeDataString($"[\"{loader}\"]"));
+        if (loader != null) q.Add("loaders=" + Uri.EscapeDataString(Arr(Loaders(loader)).ToJsonString()));
         if (mc != null) q.Add("game_versions=" + Uri.EscapeDataString($"[\"{mc}\"]"));
         if (q.Count > 0) url += "?" + string.Join("&", q);
         return (await Http.GetJson(url)).AsArray().Select(v => ParseVersion(v!)).ToList();
@@ -115,7 +120,7 @@ public static class Modrinth
     public static async Task<Dictionary<string, ModVersion>> Updates(IEnumerable<string> sha1s, string loader, string mc) =>
         ParseHashMap(await Post($"{Api}/version_files/update", new JsonObject
         {
-            ["hashes"] = Arr(sha1s), ["algorithm"] = "sha1", ["loaders"] = Arr([loader]), ["game_versions"] = Arr([mc]),
+            ["hashes"] = Arr(sha1s), ["algorithm"] = "sha1", ["loaders"] = Arr(Loaders(loader)), ["game_versions"] = Arr([mc]),
         }));
 
     /// <summary>Installs the newest matching version of a project plus its required dependencies. Returns what was added.</summary>
@@ -143,7 +148,7 @@ public static class Modrinth
             if (!installedProjects.Add(v.ProjectId)) continue;
             var file = v.PrimaryFile;
             log?.Invoke($"Downloading {file.Filename}...");
-            await Http.Download(file.Url, Path.Combine(modsDir, SafeName(file.Filename)), sha1: file.Sha1);
+            await Http.Download(file.Url, Path.Combine(modsDir, SafeName(file.Filename)), hash: file.Sha1);
             added.Add(file.Filename);
             foreach (var d in v.Deps.Where(d => d.Type == "required")) queue.Enqueue((d.ProjectId, d.VersionId));
         }

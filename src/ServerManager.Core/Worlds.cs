@@ -8,10 +8,16 @@ public static class Worlds
     static string Props(ServerEntry e) => Path.Combine(e.Folder, "server.properties");
 
     /// <summary>Folders in the server that hold a world (they have level.dat).</summary>
-    public static List<string> List(ServerEntry e) =>
-        !Directory.Exists(e.Folder) ? [] : Directory.GetDirectories(e.Folder)
-            .Where(d => File.Exists(Path.Combine(d, "level.dat")))
+    public static List<string> List(ServerEntry e)
+    {
+        if (!Directory.Exists(e.Folder)) return [];
+        var all = Directory.GetDirectories(e.Folder).Where(d => File.Exists(Path.Combine(d, "level.dat")))
             .Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToList();
+        // Paper before 26.1 keeps a world's Nether and End beside it. They are part of that world, not worlds of their own.
+        return all.Where(w => !PaperSides.Any(s => w.EndsWith(s.Suffix) && all.Contains(w[..^s.Suffix.Length]))).ToList();
+    }
+
+    static readonly (string Suffix, string Dim)[] PaperSides = [("_nether", "DIM-1"), ("_the_end", "DIM1")];
 
     public static string Current(ServerEntry e) => Path.GetFileName(Content.WorldDir(e));
 
@@ -24,14 +30,19 @@ public static class Worlds
         var dir = Path.Combine(e.Folder, world);
         if (File.Exists(zipPath)) File.Delete(zipPath);
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-        var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
-        var total = Math.Max(1, files.Sum(Backups.SafeSize));
+        // Singleplayer wants the Nether and End inside the world, so Paper's side folders go in there.
+        var files = Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Select(f => (File: f, Rel: Path.GetRelativePath(dir, f)))
+            .Concat(PaperSides.Select(s => (s.Dim, Path: Path.Combine(e.Folder, world + s.Suffix, s.Dim)))
+                .Where(s => Directory.Exists(s.Path) && !Directory.Exists(Path.Combine(dir, s.Dim)))
+                .SelectMany(s => Directory.GetFiles(s.Path, "*", SearchOption.AllDirectories).Select(f => (File: f, Rel: Path.Combine(s.Dim, Path.GetRelativePath(s.Path, f))))))
+            .ToList();
+        var total = Math.Max(1, files.Sum(f => Backups.SafeSize(f.File)));
         long done = 0;
-        foreach (var file in files)
+        foreach (var (file, path) in files)
         {
             done += Backups.SafeSize(file);
             pct?.Report((double)done / total);
-            var rel = Path.GetRelativePath(dir, file).Replace('\\', '/');
+            var rel = path.Replace('\\', '/');
             if (rel == "session.lock") continue;
             using var src = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             using var dst = zip.CreateEntry($"{world}/{rel}", CompressionLevel.Fastest).Open();
@@ -73,6 +84,7 @@ public static class Worlds
     {
         var dirs = DimensionDirs(e, dim);
         if (dirs.Count == 0) return null;
+        Trim.CheckClosed(e);
         Directory.CreateDirectory(Backups.Dir(e));
         var label = dim == "DIM-1" ? "nether" : "end";
         var zipPath = Path.Combine(Backups.Dir(e), $"reset-{label}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
@@ -100,6 +112,10 @@ public static class BackupRestore
     /// </summary>
     public static async Task Restore(ServerEntry e, string zipPath, IProgress<string>? status = null, IProgress<double>? pct = null)
     {
+        Trim.CheckClosed(e);
+        // A backup from before (or after) the one address was turned on must not move the server's port.
+        var door = e.DoorName == "" ? null : PropertiesFile.Load(Path.Combine(e.Folder, "server.properties"))
+            .Where(p => p.Key is "server-port" or "server-ip" or "accepts-transfers").GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value);
         await Backups.Create(e, "before-restore", status, pct);
         pct?.Report(0);
         status?.Report("Restoring...");
@@ -118,6 +134,7 @@ public static class BackupRestore
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 entry.ExtractToFile(path, true);
             }
+            if (door != null) PropertiesFile.Save(Path.Combine(e.Folder, "server.properties"), door);
         });
     }
 }

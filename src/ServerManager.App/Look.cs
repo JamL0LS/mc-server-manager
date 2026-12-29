@@ -15,6 +15,8 @@ namespace ServerManager.App;
 /// <summary>The parts the pages are built from: icons, cards, rows and panels, in the open page's colours.</summary>
 static class Look
 {
+    public static readonly FontFamily Font = new("avares://MCServerManager/Assets#Minecraftia");
+
     // Line icons from the design, drawn in a 24 x 24 box.
     static readonly Dictionary<string, string> Icons = new()
     {

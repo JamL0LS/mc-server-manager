@@ -20,6 +20,7 @@ public partial class App : Application
                 File.AppendAllText(Path.Combine(ServerManager.Core.AppPaths.DataDir, "errors.log"), $"{DateTime.Now:u}\n{e.Exception}\n\n");
             }
             catch (IOException) { }
+            Tray.Show(); // the message needs the window on screen
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } w })
                 _ = Dialogs.Message(w, "Something went wrong",
                     $"{e.Exception.Message}\n\nThe app kept running. Details were saved to errors.log in %LOCALAPPDATA%\\MCServerManager.");
@@ -29,7 +30,11 @@ public partial class App : Application
         Avalonia.Controls.Control.LoadedEvent.AddClassHandler<Avalonia.Controls.TopLevel>((t, _) =>
             Avalonia.Media.RenderOptions.SetTextRenderingMode(t, Avalonia.Media.TextRenderingMode.Antialias));
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow { DataContext = new MainViewModel() };
+        {
+            var hidden = desktop.Args?.Contains(ServerManager.Core.Autostart.TrayArg) == true;
+            Tray.Start(this, desktop, new MainWindow { DataContext = new MainViewModel() }, hidden);
+            Program.Listen(() => Avalonia.Threading.Dispatcher.UIThread.Post(Tray.Show));
+        }
         base.OnFrameworkInitializationCompleted();
     }
 }

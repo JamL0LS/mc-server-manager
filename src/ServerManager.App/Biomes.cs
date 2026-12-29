@@ -45,13 +45,14 @@ record Biome(string Label, bool Dark, string Bg, string Bar, string BarInk, stri
     /// <summary>The page that's open. New windows take its colours.</summary>
     public static Biome Current { get; set; } = null!;
 
-    public const int Today = 0, Console = 1, Lag = 2, Players = 3, World = 4, Mods = 5, Events = 6, Connect = 7, Settings = 8;
+    public const int Today = 0, Console = 1, Lag = 2, Players = 3, World = 4, Mods = 5, Plugins = 6, Events = 7, Connect = 8, Settings = 9;
 
     // Shapes and colours come from the approved design (project files, ui-designs/source/f.py).
     const string Spruce = "...a.../..aab../..aab../.aaabb./.aaabb./aaaabbb/...t.../...t...", Oak = ".aaab./aaaabb/aaaabb/aaabbb/..tt../..tt..",
         Cherry = "..aaab.../.aaaaabb./aaaaaabbb/aaaabbbbb/.aab.bbb./...tt..../...t...../...tt....", Sculk = "a..a/aa.a/.aaa/..b./..b.",
         Tower = ".c../aaab/aaab/aaab/aaab/aaab/aaab/aaab/aaab", ShortTower = ".c../aaab/aaab/aaab/aaab/aaab", Torch = "y/o/t/t", Kelp = ".a/a./.a/a./.a/a./.a",
         Coral = "a.a.a/aaaaa/.aaa./..a..", Cactus = "..a../a.a../a.a.a/aaa.a/..aaa/..a../..a..", Fire = "..y../.yo../.yoy./yooyy/yoroy",
+        Bulb = "yyy/yyy/.c./.d./.c.",
         Mesa = "..aaaaaaaaaaaa..../..bbbbbbbbbbbb..../.cccccccccccccc.../.aaaaaaaaaaaaaaa../bbbbbbbbbbbbbbbbb./cccccccccccccccccc";
 
     public static readonly Biome[] All =
@@ -80,6 +81,10 @@ record Biome(string Label, bool Dark, string Bg, string Bar, string BarInk, stri
             "#E9ECA6 #D6D98A #F6F7D2", "aabaacaaaababcabbbbbbababaacabbbbcacaaabbbacaaacabcbababababcaab", "#D6D98A:1 #BFC272:2 #A3A65C:9",
             "7777665567777777777777777777777777776666665555555555555555555555555555556666666666665555555555555566666666665555556677777777776655555555555566665555555555555555",
             new Sprite(Tower, "a#241733 b#3D2853 c#C65BD0", 3, 24), new Sprite(ShortTower, "a#241733 b#3D2853 c#C65BD0", 14)),
+        new("Plugins", true, "#565E57", "#262B27", "#F4EFE8", "#FFFFFF", "#E3E7E0", "#434A44", "#F0A07A", "#1B1310", "#6E766F", "#262B27", "#F4EFE8",
+            "#5E665F #C4704A #747C73", "aaaaaaaaacccccbaacaaacbaacacacbaacaaacbaacccccbaaaaaaaaabbbbbbbb", "#747C73:1 #5E665F:2 #434A44:9",
+            "7777777766666666666666666666777777777777777777777777666666666666666677777777777777777777777777666666666666666666777777777777777777776666666666666666777777777777",
+            new Sprite(Bulb, "y#FFD27A c#C4704A d#8F4C30", 3, 24, 57, 88, 119, 150)),
         new("Events", false, "#B9B9B9", "#1C1717", "#F2F0EE", "#1C1717", "#403A3A", "#F2F0EE", "#C81509", "#FFFFFF", "#8C8C8C", "#1C1717", "#F2F0EE",
             "#8C8C8C #D3170A #767676", "bbaaaacaabbbaabbcacbacbcbaaaaaabbacbcaaacacbaaabaaaacababbaaabca", "#7D7D7D:2 #666666:2 #525252:9",
             new string('6', 160), new Sprite(Torch, "y#FFB0A0 o#FF2A17 t#6B4A2C", 5, 33, 61, 89, 117, 145)),
@@ -110,7 +115,7 @@ class BlockTile(Biome b) : Control
     readonly IBrush[] _brushes = b.Tile.Split(' ').Select(c => (IBrush)new ImmutableSolidColorBrush(Color.Parse(c))).ToArray();
 
     // The same page's block in the game, in the order of the tabs.
-    static readonly string[] Blocks = ["snow_block", "sculk", "crimson_nylium", "cherry_leaves", "grass_block", "end_stone", "redstone_lamp[lit=true]", "prismarine", "red_sand"];
+    static readonly string[] Blocks = ["snow_block", "sculk", "crimson_nylium", "cherry_leaves", "grass_block", "end_stone", "waxed_copper_bulb[lit=true]", "redstone_lamp[lit=true]", "prismarine", "red_sand"];
 
     public BlockTile Watch() { RenderOptions.SetBitmapInterpolationMode(this, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality); Game.Changed += InvalidateVisual; return this; } // tabs live as long as the app
 

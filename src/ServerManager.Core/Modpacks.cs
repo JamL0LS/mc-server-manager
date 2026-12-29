@@ -69,7 +69,7 @@ public static partial class Modpacks
             status.Report($"Downloading mods ({i + 1}/{files.Count}): {Path.GetFileName(path)}");
             pct.Report((double)i / files.Count);
             var url = (string)f["downloads"]![0]!;
-            await Http.Download(url, SafePath(e.Folder, path), sha1: (string?)f["hashes"]?["sha1"]);
+            await Http.Download(url, SafePath(e.Folder, path), hash: (string?)f["hashes"]?["sha1"]);
         }
         status.Report("Copying pack files...");
         ExtractOverrides(zip, "overrides", e.Folder);

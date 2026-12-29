@@ -19,6 +19,8 @@ public static class Launch
             psi.ArgumentList.Add($"-Xmx{e.MemoryMb}M");
             // shortcut: splits extra args on spaces, so quoted args with spaces aren't supported yet.
             foreach (var a in e.ExtraJvmArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries)) psi.ArgumentList.Add(a);
+            // Paper colours its console; those codes would show up as junk here.
+            if (e.Type == ServerType.Paper) psi.ArgumentList.Add("-Dterminal.ansi=false");
             if (e.Type == ServerType.NeoForge)
             {
                 var args = Path.Combine("libraries", "net", "neoforged", "neoforge", e.LoaderVersion,

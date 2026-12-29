@@ -76,11 +76,12 @@ static class Win
 /// <summary>Search Modrinth for mods that fit this server and install them with their dependencies.</summary>
 public class ModBrowser
 {
-    public static async Task Show(Window owner, ServerEntry e)
+    public static async Task Show(Window owner, ServerEntry e, bool plugins = false)
     {
-        var loader = Modrinth.Loader(e.Type)!;
-        var dir = Content.ModsDir(e);
-        var query = new TextBox { Watermark = "Search mods, e.g. lithium, chunky, voice chat" };
+        var loader = plugins ? "paper" : Modrinth.Loader(e.Type)!;
+        var dir = plugins ? Content.PluginsDir(e) : Content.ModsDir(e);
+        var (what, type) = plugins ? ("plugin", "Paper") : ("mod", e.Type.ToString());
+        var query = new TextBox { Watermark = plugins ? "Search plugins, e.g. essentials, coreprotect, chunky" : "Search mods, e.g. lithium, chunky, voice chat" };
         var results = new StackPanel();
         var progress = new ProgressArea();
         HashSet<string>? installed = null;
@@ -91,10 +92,10 @@ public class ModBrowser
             progress.Status.Text = "Searching...";
             try
             {
-                var hits = await Modrinth.Search(query.Text ?? "", "mod", loader, e.McVersion);
+                var hits = await Modrinth.Search(query.Text ?? "", what, loader, e.McVersion);
                 results.Children.Clear();
                 foreach (var h in hits) results.Children.Add(Row(h));
-                progress.Status.Text = hits.Count == 0 ? $"No server mods found for {e.Type} {e.McVersion}." : $"Showing mods for {e.Type} {e.McVersion}.";
+                progress.Status.Text = hits.Count == 0 ? $"No server {what}s found for {type} {e.McVersion}." : $"Showing {what}s for {type} {e.McVersion}.";
             }
             catch (Exception ex) { progress.Error($"Search failed: {ex.Message}"); }
         }
@@ -122,7 +123,7 @@ public class ModBrowser
         query.KeyDown += (_, k) => { if (k.Key == Avalonia.Input.Key.Enter) _ = Search(); };
         var top = new StackPanel { Spacing = 8, Children =
         {
-            new TextBlock { Text = "Add mods from Modrinth", Classes = { "h1" } },
+            new TextBlock { Text = $"Add {what}s from Modrinth", Classes = { "h1" } },
             new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { query, Pad(Ui.Btn("Search", () => _ = Search(), true)) } },
             progress,
         } };
@@ -131,7 +132,7 @@ public class ModBrowser
         top.Margin = new Thickness(0, 0, 0, 10);
         dock.Children.Add(top);
         dock.Children.Add(new ScrollViewer { Content = results });
-        var win = Win.Make("Browse mods", 720, dock);
+        var win = Win.Make($"Browse {what}s", 720, dock);
         win.Opened += (_, _) => _ = Search();
         await win.ShowDialog(owner);
     }
@@ -226,7 +227,7 @@ public class ModpackWindow
                     packMc.Text = g.Mc; packLoader.Text = g.Loader;
                     packRow.IsVisible = true;
                     nameBox.Text = Path.GetFileNameWithoutExtension(p);
-                    progress.Status.Text = g.Note != "" ? g.Note : "Found the pack's loader and versions. Check them, then install.";
+                    progress.Status.Text = g.Note != "" ? g.Note : "Check the loader and versions, then install.";
                 }
                 else
                 {
@@ -285,7 +286,7 @@ public class ModpackWindow
         var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         searchRow.Children.Add(query);
         Grid.SetColumn(searchBtn, 1); searchBtn.Margin = new Thickness(8, 0, 0, 0); searchRow.Children.Add(searchBtn);
-        var zipHelp = Ui.Muted("On the pack's CurseForge page, open Files, click the version you want, and download its Server Pack (a separate download from the main file). Then choose that .zip here.");
+        var zipHelp = Ui.Muted("On CurseForge: Files, pick a version, download its Server Pack, then choose that .zip.");
         zipHelp.IsVisible = false;
         packRow.Children.Add(Ui.Row(new TextBlock { Text = "Loader", VerticalAlignment = VerticalAlignment.Center }, packType, packMc, packLoader));
         var versionRow = Labeled("Version", versions);
@@ -343,10 +344,11 @@ public class UpdateWindow
     public static async Task<bool> Show(Window owner, ServerEntry e)
     {
         bool done = false, busy = false;
+        var what = e.Type == ServerType.Paper ? "plugin" : "mod";
         var mc = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Loading..." };
         var loader = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, IsVisible = e.Type is ServerType.Fabric or ServerType.NeoForge };
         var checksPanel = new StackPanel();
-        var disable = new CheckBox { Content = "Turn off mods that won't work (you can turn them back on in the Mods tab)", IsChecked = true };
+        var disable = new CheckBox { Content = $"Turn off {what}s that won't work (you can turn them back on in the {(what == "mod" ? "Mods" : "Plugins")} tab)", IsChecked = true };
         var progress = new ProgressArea();
         var updateBtn = new Button { Content = "Back up and update", IsEnabled = false };
         updateBtn.Classes.Add("accent");
@@ -365,7 +367,7 @@ public class UpdateWindow
                 if (loader.SelectedItem == null) { progress.Error($"{e.Type} isn't available for {v} yet."); return; }
             }
             progress.Reset();
-            progress.Status.Text = "Checking your mods...";
+            progress.Status.Text = $"Checking your {what}s...";
             try
             {
                 checks = await Updater.CheckMods(e, v);
@@ -376,10 +378,10 @@ public class UpdateWindow
                         new TextBlock { Text = c.Status, Opacity = 0.75, TextWrapping = TextWrapping.Wrap },
                     } }));
                 var broken = checks.Count(c => !c.Works);
-                progress.Status.Text = checks.Count == 0 ? "No mods to check." : broken == 0 ? "All your mods work with this version." : $"{broken} mod(s) won't work with {v}.";
+                progress.Status.Text = checks.Count == 0 ? $"No {what}s to check." : broken == 0 ? $"All your {what}s work with this version." : $"{broken} {what}(s) won't work with {v}.";
                 updateBtn.IsEnabled = true;
             }
-            catch (Exception ex) { progress.Error($"Couldn't check mods: {ex.Message}"); }
+            catch (Exception ex) { progress.Error($"Couldn't check {what}s: {ex.Message}"); }
         }
 
         mc.SelectionChanged += (_, _) => _ = Check();
@@ -400,7 +402,7 @@ public class UpdateWindow
         var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10), Children =
         {
             new TextBlock { Text = "Change Minecraft version", Classes = { "h1" } },
-            Ui.Muted($"Currently {e.Summary}. A full backup is made first, in the server's backups folder. Going to an older version can break worlds."),
+            Ui.Muted($"Currently {e.Summary}. A full backup is made first. Older versions can break worlds."),
             mc, loader,
         } };
         var bottom = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0), Children =

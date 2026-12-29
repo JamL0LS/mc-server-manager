@@ -58,7 +58,7 @@ class TodayPage : UserControl, IServerTab
         }
         if (vm.IsStopped) Add("Start the server", () => _ = MainWindow.Open!.Power(), true);
         if (vm.IsRunning && vm.Waiting.FirstOrDefault() is { } asks)
-            Add($"Let {asks} in", () => { vm.Process.Send($"whitelist add {asks}"); vm.Waiting.Remove(asks); vm.LastNote = $"{asks} can join now."; Refresh(); }, true);
+            Add($"Let {asks} in", () => { vm.Process.Send(PlayerLists.Command("whitelist add", asks)); vm.Waiting.Remove(asks); vm.LastNote = $"{asks} can join now."; Refresh(); }, true);
         Add("Copy invite", async () =>
         {
             var host = vm.Entry.Domain;
@@ -77,7 +77,7 @@ class TodayPage : UserControl, IServerTab
         var behind = vm.IsRunning && vm.MsptHistory.LastOrDefault() > 50;
         var title = vm.Process.State switch
         {
-            ServerState.Running => (behind ? "Your server is falling behind, and " : "Your server is running well, and ") + on.Count switch
+            ServerState.Running => (behind ? "Your server is falling behind, and " : "Your server is running, and ") + on.Count switch
             {
                 0 => "nobody is on it right now.",
                 1 => "one person is on it.",
@@ -85,7 +85,7 @@ class TodayPage : UserControl, IServerTab
             },
             ServerState.Starting => "Your server is starting.",
             ServerState.Stopping => "Your server is saving the world and stopping.",
-            _ => vm.CrashText != "" ? "Your server crashed." : "Your server is stopped. Nobody can join right now.",
+            _ => vm.CrashText != "" ? "Your server crashed." : "Your server is stopped.",
         };
 
         var lines = new List<object[]>();
@@ -106,9 +106,8 @@ class TodayPage : UserControl, IServerTab
         if (vm.LagAt is { } lag) lines.Add(["It", new Link("fell behind", Biome.Lag), $"at {lag:t}."]);
         var now = DateTime.Now;
         if (vm.Entry.Schedules.Select(t => (Task: t, At: t.NextRun(now))).Where(t => t.At != null).OrderBy(t => t.At).FirstOrDefault() is { At: { } at } next)
-            lines.Add(["The next", new Link(next.Task.Kind switch { "Backup" => "backup", "Restart" => "restart", "Broadcast" => "message", _ => "command" }, Biome.Events), $"is {When(at, now)}."]);
+            lines.Add(["The next", new Link(next.Task.Kind switch { "Backup" => "backup", "Restart" => "restart", "Broadcast" => "message", "Event" => "party event", _ => "command" }, Biome.Events), $"is {When(at, now)}."]);
         lines.Add(_lastBackup is { } b ? ["The last", new Link("backup", Biome.World), $"was made {When(b, now)}."] : ["There is no", new Link("backup", Biome.World), "yet."]);
-        lines.Add(["See how", new Link("friends can join", Biome.Connect), "."]);
         return (title, lines);
     }
 
@@ -153,7 +152,6 @@ class WelcomePage : UserControl
         Content = new StackPanel { Spacing = 16, Margin = new Thickness(56, 20, 24, 16), Children =
         {
             new TextBlock { Text = "You don't have a server yet.", FontSize = 32, TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = "Make a new one, or add a server folder you already have.", FontSize = 16, TextWrapping = TextWrapping.Wrap },
             buttons,
         } };
     }

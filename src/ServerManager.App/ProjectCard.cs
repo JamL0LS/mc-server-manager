@@ -58,7 +58,7 @@ class ProjectCard : Border
         var text = new StackPanel { Children =
         {
             new TextBlock { Text = hit.Title, FontSize = 16 },
-            new TextBlock { Text = $"by {hit.Author} · {Win.Downloads(hit.Downloads)} downloads · click for details", FontSize = 12, Opacity = 0.6 },
+            new TextBlock { Text = $"by {hit.Author} · {Win.Downloads(hit.Downloads)} downloads", FontSize = 12, Opacity = 0.6 },
             new TextBlock { Text = hit.Description, TextWrapping = TextWrapping.Wrap, Opacity = 0.85, MaxLines = 2 },
         } };
         action.VerticalAlignment = VerticalAlignment.Center;

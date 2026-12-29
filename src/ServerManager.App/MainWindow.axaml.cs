@@ -39,6 +39,8 @@ public partial class MainWindow : Window
         {
             AppUpdate.CleanUp();
             PhonePanel.Apply(Vm);
+            Vm.ServePacks();
+            if (Vm.Hub != null) ShowHub(true); // the app opens on the hub
             try { if (await AppUpdate.Check() is { } r) ShowUpdate(r); } catch (Exception) { } // offline: stay quiet
         };
         DataContextChanged += (_, _) =>
@@ -125,14 +127,19 @@ public partial class MainWindow : Window
         SoundButton.Click += (_, _) => SoundMenu();
         PowerButton.Click += (_, _) => _ = Power();
         ShowSound();
+        HubButton.Foreground = _barInk;
+        HubButton.Content = Look.Icon("home", 20);
+        HubButton.Click += (_, _) => ShowHub(_hub == null);
 
-        // Keyboard: Ctrl+1 to Ctrl+9 and Ctrl+Tab change page. Anything done by key skips the movement.
+        // Keyboard: Ctrl+1 to Ctrl+0 and Ctrl+Tab change page. Anything done by key skips the movement.
         AddHandler(KeyDownEvent, (_, e) =>
         {
             Motion.Instant = true;
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
-            if (e.Key is >= Key.D1 and <= Key.D9) { Go(e.Key - Key.D1); e.Handled = true; }
-            else if (e.Key == Key.Tab) { Go((_page + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? Biome.All.Length - 1 : 1)) % Biome.All.Length); e.Handled = true; }
+            var shown = Enumerable.Range(0, Biome.All.Length).Where(i => Tabs.Children[i].IsVisible).ToList(); // Plugins is only there for Paper
+            var n = e.Key is >= Key.D1 and <= Key.D9 ? e.Key - Key.D1 : e.Key == Key.D0 ? 9 : -1;
+            if (n >= 0 && n < shown.Count) { Go(shown[n]); e.Handled = true; }
+            else if (e.Key == Key.Tab) { Go(shown[(shown.IndexOf(_page) + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? shown.Count - 1 : 1)) % shown.Count]); e.Handled = true; }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, (_, _) => Motion.Instant = false, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
@@ -147,11 +154,20 @@ public partial class MainWindow : Window
 
     double _tabsWidth;
 
+    void ShowPluginsTab(bool show)
+    {
+        if (Tabs.Children[Biome.Plugins].IsVisible == show) return;
+        Tabs.Children[Biome.Plugins].IsVisible = LitTabs.Children[Biome.Plugins].IsVisible = show;
+        if (!show && _page == Biome.Plugins) Go(Biome.Today);
+        _tabsWidth = 0; // measure again, with one tab more or less
+        FitTabs();
+    }
+
     /// <summary>In a narrow window the tabs show only their blocks.</summary>
     void FitTabs()
     {
         if (_tabsWidth == 0) { Tabs.Measure(Size.Infinity); _tabsWidth = Tabs.DesiredSize.Width; }
-        var names = _tabsWidth < ClientSize.Width - 40 - 190 - 150;
+        var names = _tabsWidth < ClientSize.Width - 40 - 190 - 194;
         foreach (var (row, tabs) in new[] { (true, Tabs), (false, LitTabs) })
             for (int i = 0; i < tabs.Children.Count; i++)
             {
@@ -186,6 +202,7 @@ public partial class MainWindow : Window
         Biome.Players => new PlayersTab(),
         Biome.World => new WorldsTab(),
         Biome.Mods => new Views(("Mods", new ContentTab { IsModsTab = true }, s => s.HasMods), ("Datapacks", new ContentTab(), null), ("Mod settings", new ConfigTab(), s => s.HasMods)),
+        Biome.Plugins => new Views(("Plugins", new ContentTab(plugins: true) { IsModsTab = true }, null), ("Plugin settings", new ConfigTab { Plugins = true }, null)),
         Biome.Events => new EventsPage(),
         Biome.Connect => new ShareTab(),
         _ => new SettingsTab(),
@@ -256,6 +273,7 @@ public partial class MainWindow : Window
         Players.Folder = _shown?.Folder ?? "";
         _state = (_shown?.IsStopped, _shown?.IsBusy);
         WhoChanged(null, null);
+        ShowPluginsTab(_shown?.HasPlugins == true);
         if (_page >= 0) Fill(_pages[_page]!);
         ShowPower();
         ShowNote();
@@ -269,15 +287,17 @@ public partial class MainWindow : Window
     {
         // What these two pages offer depends on whether the server runs or is busy.
         if (_state != (_state = (_shown?.IsStopped, _shown?.IsBusy)) && _page is Biome.World or Biome.Players) Fill(_pages[_page]!);
-        if (e.PropertyName == nameof(ServerViewModel.StatusText)) ShowPower();
+        // While starting, keep checking: Calcite and custom jars come up without the status changing.
+        if (e.PropertyName == nameof(ServerViewModel.StatusText) || _shown?.Process.State == ServerState.Starting) ShowPower();
         if (e.PropertyName is nameof(ServerViewModel.LastNote) or nameof(ServerViewModel.BusyText)) ShowNote();
     }
 
     void ShowPower()
     {
         var stopped = _shown?.IsStopped ?? true;
-        PowerButton.IsEnabled = _shown != null && _shown.Process.State != ServerState.Stopping;
-        PowerText.Text = stopped ? "Start" : "Stop";
+        PowerButton.IsEnabled = _shown != null;
+        PowerText.Text = stopped ? "Start" : _shown!.Process.CanCancelStart ? "Cancel start"
+            : _shown.Process.State == ServerState.Stopping ? "Force stop" : "Stop";
         PowerIcon.Data = Geometry.Parse(stopped ? "M0 0L10 6L0 12Z" : "M0 0H12V12H0Z");
         CommandBox.IsEnabled = SendButton.IsEnabled = !stopped;
     }
@@ -297,7 +317,17 @@ public partial class MainWindow : Window
     {
         if (_shown is not { } s) return;
         Sounds.Play(s.IsStopped ? "start" : "stop");
-        if (s.IsStopped) await s.StartCommand.ExecuteAsync(null); else await s.StopCommand.ExecuteAsync(null);
+        if (s.IsStopped) await s.StartCommand.ExecuteAsync(null);
+        else if (s.Process.State == ServerState.Stopping) await ForceStop(s);
+        else await s.StopCommand.ExecuteAsync(null);
+    }
+
+    async Task ForceStop(ServerViewModel s)
+    {
+        if (!s.Process.CanCancelStart && await Dialogs.Choose(this, $"Force stop {s.Name}?",
+            "Closes without saving. Changes since the last save are lost.",
+            "Force stop", "Cancel") != 0) return;
+        if (s.KillCommand.CanExecute(null)) s.KillCommand.Execute(null);
     }
 
     void Command_KeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter) Send(); }
@@ -309,6 +339,24 @@ public partial class MainWindow : Window
         _shown.SendCommand.Execute(null);
         Sounds.Play("send");
         Go(Biome.Console, "Console"); // so the answer is in view
+    }
+
+    // ---- the hub
+
+    ThemeVariantScope? _hub;
+
+    /// <summary>The hub page lies over the server pages.</summary>
+    public void ShowHub(bool show)
+    {
+        if (_hub != null) { Frame.Children.Remove(_hub); _hub = null; }
+        if (!show) { if (_page >= 0) Fill(_pages[_page]!); return; }
+        var biome = Biome.All[Biome.World];
+        var page = new HubPage(Vm, () => ShowHub(false));
+        _hub = Look.Scope(biome, new Border { Child = page, Background = new SolidColorBrush(biome.Color(biome.Bg)) });
+        Grid.SetRow(_hub, 1);
+        Grid.SetRowSpan(_hub, 3);
+        _hub.ZIndex = 5;
+        Frame.Children.Add(_hub);
     }
 
     // ---- menus
@@ -371,7 +419,7 @@ public partial class MainWindow : Window
             list.Children.Add(Item("Open its folder", () => cur.OpenFolderCommand.Execute(null)));
             if (cur.CanChangeVersion) list.Children.Add(Item("Change Minecraft version", () => _ = ChangeVersion(cur), cur.IsStopped));
             list.Children.Add(Item("Restart", () => cur.RestartCommand.Execute(null), cur.IsActive));
-            list.Children.Add(Item("Force stop (no save)", () => cur.KillCommand.Execute(null), cur.IsActive));
+            list.Children.Add(Item("Force stop (no save)", () => _ = ForceStop(cur), cur.IsActive));
             list.Children.Add(Item("Remove from this list", () => _ = Remove(cur)));
         }
         menu = Menu(ServerButton, new ScrollViewer { Content = list, MaxHeight = Math.Max(240, ClientSize.Height - 160) }, 340);
@@ -429,15 +477,27 @@ public partial class MainWindow : Window
             pick.SelectionChanged += (_, _) => { AppSettings.Current.GameTextures = pick.SelectedIndex == 0; AppSettings.Current.Save(); _ = Game.Load(); };
             textures = pick;
         }
-        return new StackPanel { Spacing = 8, Children =
+        var nightly = new CheckBox { Content = "Offer them", IsChecked = AppUpdate.Nightly };
+        nightly.IsCheckedChanged += (_, _) =>
         {
-            Look.Row("phone", "Phone panel", "Control your servers from your phone", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
+            AppSettings.Current.Nightly = nightly.IsChecked == true;
+            AppSettings.Current.Save();
+            _release = null; // found on the other channel: check again
+            _updateStatus.Text = "";
+            ShowUpdateButton();
+        };
+        var section = new StackPanel { Spacing = 8, Children =
+        {
+            Look.Row("phone", "Phone panel", "", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
             Look.Row("undo", "App updates", $"You have v{AppUpdate.Current}", _updateStatus, _updateButton),
-            Look.Row("box", "Textures", Game.Jar == "" ? "Minecraft isn't on this PC, or somewhere else" : $"Found Minecraft {Game.Version} on this PC", textures),
-            Look.Row("map", "Backgrounds", Game.Blocks == null ? "Only with Minecraft's textures" : "What's behind each page", backgrounds),
-            Look.Row("bell", "Sounds", "Each page has its own block sound", volume),
-            Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), Creative Commons Attribution Share Alike, moved onto the text line for this app."),
+            Look.Row("undo", "Nightly builds", "Less tested", nightly),
+            Look.Row("box", "Textures", Game.Jar == "" ? "Minecraft not found" : $"Minecraft {Game.Version} found", textures),
+            Look.Row("map", "Backgrounds", Game.Blocks == null ? "Needs Minecraft's textures" : "", backgrounds),
+            Look.Row("bell", "Sounds", "", volume),
+            Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), CC BY-SA, adjusted for this app."),
         } };
+        section.Children.InsertRange(1, Tray.Rows());
+        return section;
     }
 
     /// <summary>For a Minecraft in a place the app doesn't know, like a launcher in a folder of its own.</summary>
@@ -445,7 +505,7 @@ public partial class MainWindow : Window
     {
         var picked = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose your launcher's folder" });
         if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } dir) return;
-        if (await Task.Run(() => GameFinder.In(dir)) == null) { await Dialogs.Message(this, "No Minecraft there", "The app needs Minecraft 1.21 or newer. Start the game once in your launcher so it gets downloaded, then try again."); return; }
+        if (await Task.Run(() => GameFinder.In(dir)) == null) { await Dialogs.Message(this, "No Minecraft there", "Needs Minecraft 1.21 or newer. Start it once in your launcher, then try again."); return; }
         AppSettings.Current.GameFolder = dir;
         AppSettings.Current.Save();
         await Game.Load();
@@ -478,12 +538,13 @@ public partial class MainWindow : Window
                 Say("");
             }
             var rel = _release!;
+            if (Vm.Servers.Any(s => s.IsBusy)) { Say("Wait for the current job to finish, then update."); return; }
             var notes = rel.Notes.Length > 1500 ? rel.Notes[..1500] + "..." : rel.Notes;
             if (Vm.Servers.Any(s => !s.IsStopped))
                 notes += "\n\nYour running servers will be stopped first.";
             if (await Dialogs.Choose(this, $"Update to v{rel.Version}?", notes, "Update now", "Not now") != 0) return;
             foreach (var s in Vm.Servers.Where(s => !s.IsStopped)) { Say($"Stopping {s.Name}..."); await s.Process.Stop(); }
-            await AppUpdate.Install(rel, new Progress<double>(p => Say($"Downloading... {p:P0}")));
+            await AppUpdate.Install(rel, new Progress<double>(p => Say($"Downloading... {p:P0}")), Program.Release);
             _closingHandled = true;
             Close();
         }
@@ -498,11 +559,12 @@ public partial class MainWindow : Window
 
     async void OnCrash(ServerViewModel s, CrashResult r)
     {
+        if (!IsVisible) return; // in the tray: the pop-up says it, and Today keeps the reason
         var willRestart = s.Entry.AutoRestart ? "\n\nAuto-restart will try to start it again." : "";
-        var choice = await (s.HasMods
-            ? Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", "Show me the mods")
+        var choice = await (s.HasMods || s.HasPlugins
+            ? Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", s.HasMods ? "Show me the mods" : "Show me the plugins")
             : Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK"));
-        if (choice == 1) { Vm.Selected = s; Go(Biome.Mods, "Mods"); }
+        if (choice == 1) { Vm.Selected = s; if (s.HasMods) Go(Biome.Mods, "Mods"); else Go(Biome.Plugins, "Plugins"); }
     }
 
     public async Task NewServer()
@@ -522,7 +584,10 @@ public partial class MainWindow : Window
 
     async Task ChangeVersion(ServerViewModel s)
     {
-        if (await UpdateWindow.Show(this, s.Entry)) { Vm.Save(); s.Refresh(); ShowServer(); }
+        if (s.IsBusy) return;
+        s.BusyText = "Changing version..."; // a joining player must not wake it halfway through
+        try { if (await UpdateWindow.Show(this, s.Entry)) { s.Entry.Protocol = 0; Vm.Save(); s.Refresh(); ShowServer(); } }
+        finally { s.BusyText = ""; }
     }
 
     async Task Remove(ServerViewModel s)
@@ -533,7 +598,7 @@ public partial class MainWindow : Window
             return;
         }
         var choice = await Dialogs.Choose(this, $"Remove \"{s.Name}\"?",
-            "Removing only takes it off this list. The server's files stay where they are, so you can import it again later.",
+            "Its files stay on disk, so you can import it again.",
             "Remove from list", "Cancel");
         if (choice == 0) Vm.Remove(s);
     }
@@ -541,10 +606,20 @@ public partial class MainWindow : Window
     async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         var running = Vm.Servers.Where(s => !s.IsStopped).ToList();
-        if (_closingHandled || running.Count == 0) return;
+        if (_closingHandled) return;
+        if (e.CloseReason == WindowCloseReason.OSShutdown && running.Count == 0 && !Vm.Servers.Any(s => s.IsBusy)) return; // never hold Windows up
+        // A sleeping server needs the app to wake it, and a job that is changing files must not be cut off.
+        if (Tray.Hide(running.Count > 0 || Vm.Servers.Any(s => s.Asleep || s.IsBusy))) { e.Cancel = true; return; }
+        if (Vm.Servers.FirstOrDefault(s => s.IsBusy) is { } busy)
+        {
+            e.Cancel = true;
+            await Dialogs.Message(this, "Wait a moment", $"{busy.Name} is still busy ({busy.BusyText}). Close the app when that has finished.");
+            return;
+        }
+        if (running.Count == 0) return;
         e.Cancel = true;
         var choice = await Dialogs.Choose(this, "Servers are still running",
-            $"{running.Count} server(s) are running. Closing will save and stop them first.",
+            $"{running.Count} server(s) are running. They will be saved and stopped.",
             "Stop servers and close", "Cancel");
         if (choice != 0) return;
         Title = "MC Server Manager - stopping servers...";

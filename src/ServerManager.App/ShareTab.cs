@@ -47,7 +47,7 @@ public class ShareTab : UserControl, IServerTab
         if (_vm != vm) { _reached = null; _router.Text = _dns.Text = ""; _outside.Text = "Not checked yet."; }
         _vm = vm;
         var e = vm.Entry;
-        var port = Ports.ServerPort(e);
+        var port = DoorRules.PublicPort(e);
         if (e.Domain == "") e.Domain = _domainGuess(vm);
         if (_publicIp == null)
             _ = Task.Run(Reach.PublicIp).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _publicIp = t.IsCompletedSuccessfully ? t.Result : null; ShowAddress(); }));
@@ -62,12 +62,12 @@ public class ShareTab : UserControl, IServerTab
         icon.Child = picture;
         Ui.Detach(_address);
         if (_address.Parent is Grid old) old.Children.Remove(_address);
-        var copy = Look.Small("copy", "Copy the address", () => _ = Copy(Shared() is { } h ? Addr(h, port) : null, "Address copied."));
+        var copy = Look.Small("copy", "Copy the address", () => _ = Copy(Shared() is { } h ? Addr(JoinHost(h), port) : null, "Address copied."));
         (copy.CornerRadius, copy.Width, copy.Height, copy.HorizontalContentAlignment) = (new CornerRadius(20), 40, 40, HorizontalAlignment.Center);
         copy.Classes.Add("accent");
         var box = Look.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _address, Look.At(copy, 1) } }, 0, 20);
         box.Padding = new Thickness(16, 0, 0, 0);
-        var invite = Wide(Ui.Btn("Copy invite message", () => _ = Copy(Invite(e, Shared()), "Invite copied. Paste it to your friends."), true));
+        var invite = Wide(Ui.Btn("Copy invite message", () => _ = Copy(Invite(e, Shared() is { } s ? JoinHost(s) : null), "Invite copied. Paste it to your friends."), true));
         var change = Wide(Ui.Btn(e.Domain == "" ? "Use your own address" : "Change the address", () => _ = DomainWindow()));
         var card = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(20), Child = new StackPanel { Spacing = 12, Children =
         {
@@ -81,18 +81,23 @@ public class ShareTab : UserControl, IServerTab
         // Who comes in
         _left.Children.Clear();
         _left.Children.Add(Node("globe", "Friends elsewhere", _outside, Ui.Btn("Check from outside", () => _ = CheckOutside(_outside, port))));
-        _left.Children.Add(Node("box", "Your router", new StackPanel { Spacing = 6, Children = { Look.Text($"It has to send port {port} to this PC."), _router } },
+        _left.Children.Add(Node("box", "Your router", new StackPanel { Spacing = 6, Children = { Look.Text($"Forward port {port} to this PC."), _router } },
             Ui.Btn("Open port", () => _ = Router(_router, port, open: true)), Ui.Btn("Close port", () => _ = Router(_router, port, open: false)), Ui.Btn("Allow in Windows Firewall", () => _ = AllowFirewall(_router, port))));
         var lan = Addr(Reach.LanIp()?.ToString() ?? "localhost", port);
-        _left.Children.Add(Node("home", "Same house", Look.Text($"Use {lan} on your own Wi-Fi, or localhost on this PC."), Ui.Btn("Copy it", () => _ = Copy(lan, "Address copied."))));
+        _left.Children.Add(Node("home", "Same house", Look.Text($"{lan} on your Wi-Fi, localhost on this PC."), Ui.Btn("Copy it", () => _ = Copy(lan, "Address copied."))));
+        if (e.Type == ServerType.Paper) _left.Children.Add(Bedrock(e));
 
         // What goes out
         _right.Children.Clear();
-        _right.Children.Add(Node("chat", "Discord", Look.Text(e.DiscordWebhook == "" ? "Can tell a channel when the server starts, stops or crashes." : e.DiscordJoins ? "Tells your channel about starts, stops, crashes and who joins." : "Tells your channel about starts, stops and crashes."),
-            Ui.Btn(e.DiscordWebhook == "" ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
-        _right.Children.Add(Node("search", "In the server list", Look.Text("The picture and text friends see in Minecraft."), Ui.Btn("Change how it looks", () => _ = LookWindow())));
+        _right.Children.Add(Node("home", "One address", Look.Text(DoorText(vm)),
+            Ui.Btn(e.DoorName == "" ? "Set up" : "Change", () => _ = OneAddress())));
+        _right.Children.Add(Node("chat", "Discord", Look.Text(e.HasDiscordBot && e.DiscordChat ? "Two-way chat with your channel." : e.DiscordWebhook == "" && !e.HasDiscordBot ? "Can post starts, stops and crashes." : e.DiscordJoins ? "Posts starts, stops, crashes and joins." : "Posts starts, stops and crashes."),
+            Ui.Btn(e.DiscordWebhook == "" && !e.HasDiscordBot ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
+        _right.Children.Add(Node("search", "In the server list", null, Ui.Btn("Change how it looks", () => _ = LookWindow())));
         var pack = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "resource-pack").Value ?? "";
-        _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None. Players see the normal game." : "Players get it when they join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
+        if (!e.IsHub) // the hub brings its own pack
+        _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None" : "Sent to players on join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", async () => { await WorldTools.ResourcePack(Ui.Owner(this), vm); Load(vm); }),
+            Ui.Btn("More pack settings", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
         ShowPipes();
     }
 
@@ -105,16 +110,39 @@ public class ShareTab : UserControl, IServerTab
         return b;
     }
 
-    static Border Node(string icon, string name, Control text, params Button[] buttons)
+    static Border Node(string icon, string name, Control? text, params Button[] buttons)
     {
         var title = Ui.Row(Look.Icon(icon, 20), new TextBlock { Text = name, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
         title.Spacing = 10;
-        var p = new StackPanel { Spacing = 10, Children = { title, text } };
+        var p = new StackPanel { Spacing = 10, Children = { title } };
+        if (text != null) p.Children.Add(text);
         foreach (var b in buttons) { Wide(b).Height = 36; p.Children.Add(b); }
         return Look.Card(p, 16, 12);
     }
 
-    void ShowAddress() => _address.Text = Shared() is { } h ? Addr(h, Ports.ServerPort(_vm!.Entry)) : "Looking up...";
+    void ShowAddress() => _address.Text = Shared() is { } h ? Addr(JoinHost(h), DoorRules.PublicPort(_vm!.Entry)) : "Looking up...";
+
+    /// <summary>A server on the one address that isn't the default is reached by name.address, which needs your own domain.</summary>
+    string JoinHost(string host) => _vm!.Entry is { DoorName: not "" } e && TopLevelVm(_vm)?.IsDoorDefault(_vm) == false && e.Domain != ""
+        ? $"{e.DoorName}.{host}" : host;
+
+    static string DoorText(ServerViewModel vm)
+    {
+        var e = vm.Entry;
+        var main = TopLevelVm(vm);
+        if (e.DoorName == "") return "Share one address between servers, with sleep when empty.";
+        if (main?.DoorError is { Length: > 0 } error) return "⚠ " + error;
+        var who = main?.IsDoorDefault(vm) == true ? "Your plain address leads here."
+            : e.Domain != "" ? $"Reached at {e.DoorName}.{e.Domain} (add that name to your domain's DNS)."
+            : "⚠ Needs your own domain, or make the plain address lead here.";
+        return who + (e.SleepWhenEmpty ? $" Sleeps after {e.SleepMinutes} empty minutes." : "") + " Friends can only join while this app is open.";
+    }
+
+    async Task OneAddress()
+    {
+        await DoorWindow.Show(Ui.Owner(this), TopLevelVm(_vm!)!, _vm!);
+        Load(_vm!);
+    }
 
     /// <summary>The pipe from outside turns coral and breaks up while friends can't get in.</summary>
     void ShowPipes() => _pipes.Broken = _reached == false;
@@ -132,7 +160,7 @@ public class ShareTab : UserControl, IServerTab
         var status = Look.Text("");
         Window win = null!;
         win = Win.Small("Your address", new StackPanel { Spacing = 12, Children = { Look.Title("Your own address"),
-            Look.Text("If you have a domain that points at your home, invites and the outside check use it instead of your public IP. Leave it empty to use the IP."), domain, status,
+            Look.Text("A domain pointing at your home replaces your public IP in invites and checks. Empty uses the IP."), domain, status,
             Win.Buttons(Ui.Btn("Save", () => _ = SaveDomain(domain, status), true), Ui.Btn("Close", () => win.Close())) } });
         await win.ShowDialog(Ui.Owner(this));
         Load(_vm);
@@ -142,13 +170,13 @@ public class ShareTab : UserControl, IServerTab
     {
         var stack = new StackPanel { Spacing = 12 };
         DiscordSection(stack, _vm!);
-        await Win.Small("Discord", stack, 580).ShowDialog(Ui.Owner(this));
+        await Win.Make("Discord", 580, new ScrollViewer { Content = stack }).ShowDialog(Ui.Owner(this));
         Load(_vm!);
     }
 
     async Task LookWindow()
     {
-        var w = Win.Small("In the server list", new StackPanel { Spacing = 12, Children = { Look.Title("How friends see your server"), Appearance(_vm!.Entry) } }, 580);
+        var w = Win.Small("In the server list", new StackPanel { Spacing = 12, Children = { Look.Title("Server list look"), Appearance(_vm!.Entry) } }, 580);
         await w.ShowDialog(Ui.Owner(this));
         Load(_vm);
     }
@@ -159,7 +187,7 @@ public class ShareTab : UserControl, IServerTab
         var motd = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).FirstOrDefault(kv => kv.Key == "motd").Value ?? "";
         var plainMotd = string.Concat(Motd.Parse(motd).Select(p => p.Text));
         return $"Join my Minecraft server{(plainMotd == "" ? "" : $" \"{plainMotd}\"")}!\n" +
-               $"Address: {(host != null ? Addr(host, Ports.ServerPort(e)) : "(ask me)")}\n" +
+               $"Address: {(host != null ? Addr(host, DoorRules.PublicPort(e)) : "(ask me)")}\n" +
                $"Version: {e.Type} {e.McVersion}" + (e.Type is ServerType.Fabric or ServerType.NeoForge ? " (you need the same mods)" : "");
     }
 
@@ -169,8 +197,7 @@ public class ShareTab : UserControl, IServerTab
     readonly Func<ServerViewModel, string> _domainGuess = vm =>
         (TopLevelVm(vm)?.Servers.Select(s => s.Entry.Domain).FirstOrDefault(d => d != "")) ?? "";
 
-    static MainViewModel? TopLevelVm(ServerViewModel vm) =>
-        (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow?.DataContext as MainViewModel;
+    static MainViewModel? TopLevelVm(ServerViewModel vm) => MainWindow.Open?.DataContext as MainViewModel;
 
     async Task SaveDomain(TextBox box, TextBlock status)
     {
@@ -227,13 +254,13 @@ public class ShareTab : UserControl, IServerTab
 
     async Task CheckOutside(TextBlock status, int port)
     {
-        if (_vm!.Process.State != ServerState.Running) { status.Text = "The server isn't running. Start it, wait for \"Done\" in the console, then check."; return; }
+        if (_vm!.Process.State != ServerState.Running && !_vm.Asleep) { status.Text = "The server isn't running. Start it, wait for \"Done\" in the console, then check."; return; }
         status.Text = "Asking mcsrvstat.us to connect from the internet...";
         try
         {
             _publicIp ??= await Reach.PublicIp();
             _reached = false;
-            var host = Shared()!;
+            var host = JoinHost(Shared()!);
             if (await Reach.CanJoinFromOutside(host, port)) { status.Text = $"✓ Friends can join at {Addr(host, port)}."; _reached = true; ShowPipes(); return; }
             if (host != _publicIp && await Reach.CanJoinFromOutside(_publicIp, port))
             {
@@ -248,13 +275,47 @@ public class ShareTab : UserControl, IServerTab
         catch (Exception ex) { status.Text = $"Couldn't run the check: {ex.Message}"; }
     }
 
-    async Task AllowFirewall(TextBlock status, int port)
+    Border Bedrock(ServerEntry e)
+    {
+        var port = Crossplay.Port(e);
+        var status = Look.Text("");
+        if (!e.Crossplay || !Crossplay.IsSetUp(e))
+            return Node("globe", "Phones and consoles", new StackPanel { Spacing = 6, Children = { Look.Text("Lets Bedrock players join. Adds Geyser, Floodgate and ViaVersion."), status } },
+                Ui.Btn("Set up Bedrock", () => _ = SetUpBedrock(e, status)));
+        var lan = $"{Reach.LanIp()?.ToString() ?? "localhost"}";
+        return Node("globe", "Phones and consoles", new StackPanel { Spacing = 6, Children = {
+                Look.Text($"Bedrock players join with port {port}. On your Wi-Fi the address is {lan}. From elsewhere, your router also has to send UDP port {port} to this PC."), status } },
+            Ui.Btn("Copy address and port", () => _ = Copy($"{Shared() ?? lan}  port {port}", "Bedrock address copied.")),
+            Ui.Btn("Allow in Windows Firewall", () => _ = AllowFirewall(status, port, "UDP")),
+            Ui.Btn("Update the plugins", () => _ = SetUpBedrock(e, status)));
+    }
+
+    bool _settingUp;
+
+    async Task SetUpBedrock(ServerEntry e, TextBlock status)
+    {
+        var vm = _vm!;
+        if (_settingUp) return;
+        if (!vm.IsStopped) { status.Text = "Stop the server first."; return; }
+        _settingUp = true;
+        try
+        {
+            await Crossplay.Setup(e, new Progress<string>(s => status.Text = s), new Progress<double>(), s => status.Text = s);
+            vm.SaveEntry();
+            if (_vm == vm) Load(vm);
+            vm.LastNote = "Bedrock is set up. Start the server, then phones and consoles can join.";
+        }
+        catch (Exception ex) { status.Text = $"Couldn't set it up: {ex.Message}"; }
+        finally { _settingUp = false; }
+    }
+
+    async Task AllowFirewall(TextBlock status, int port, string protocol = "TCP")
     {
         try
         {
-            var name = $"Minecraft server port {port}";
+            var name = $"Minecraft server port {port}" + (protocol == "UDP" ? " (Bedrock)" : "");
             var psi = new System.Diagnostics.ProcessStartInfo("netsh",
-                $"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=TCP localport={port}")
+                $"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol={protocol} localport={port}")
             { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
             using var p = System.Diagnostics.Process.Start(psi)!;
             await p.WaitForExitAsync();
@@ -356,7 +417,7 @@ public class ShareTab : UserControl, IServerTab
             }),
             Ui.Btn("Remove icon", () => { File.Delete(iconPath); LoadIcon(); status.Text = "Icon removed."; }),
             status));
-        panel.Children.Add(Ui.Muted("Square pictures look best; they're shrunk to 64×64."));
+        panel.Children.Add(Ui.Muted("Shrunk to 64×64. Square works best."));
         return panel;
     }
 
@@ -364,7 +425,7 @@ public class ShareTab : UserControl, IServerTab
     {
         var e = vm.Entry;
         stack.Children.Add(Look.Title("Discord"));
-        stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
+        stack.Children.Add(Ui.Muted("Posts starts, stops and crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL. A webhook shows player faces in chat; with the bot too, use the same channel."));
         var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
         var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
         var status = Ui.Muted("");
@@ -378,8 +439,41 @@ public class ShareTab : UserControl, IServerTab
                 if (url != "" && !url.StartsWith("https://")) { status.Text = "That doesn't look like a webhook link."; return; }
                 e.DiscordWebhook = url; e.DiscordJoins = joins.IsChecked == true; vm.SaveEntry(); status.Text = "Saved.";
             }, true),
-            Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
+            Ui.Btn("Send test message", async () => { status.Text = await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**") ? "Sent. Check your Discord channel." : "Discord didn't take it. Check the link."; }),
             status));
+
+        stack.Children.Add(Ui.Heading("Two-way chat"));
+        stack.Children.Add(Ui.Muted("Needs your own free Discord bot:\n1. Open the developer portal below and press New Application.\n2. Bot tab: press Reset Token and copy it. Turn on Message Content Intent and save.\n3. OAuth2 tab: under URL Generator tick bot, then View Channels, Send Messages and Read Message History. Open the link and add the bot to your Discord server.\n4. In Discord: Settings → Advanced → Developer Mode. Then right-click the channel → Copy Channel ID."));
+        stack.Children.Add(new HyperlinkButton { Content = "Discord developer portal", NavigateUri = new Uri("https://discord.com/developers/applications"), Padding = new Thickness(0) });
+        var token = new TextBox { Text = e.DiscordBotToken, Watermark = "Bot token (keep it secret)", PasswordChar = '•', Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var channel = new TextBox { Text = e.DiscordChannel, Watermark = "Channel ID", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var chat = new CheckBox { Content = "Pass chat between the game and this channel", IsChecked = e.DiscordChat || !e.HasDiscordBot };
+        var said = Ui.Muted("");
+        bool Store()
+        {
+            var (t, c) = ((token.Text ?? "").Trim(), (channel.Text ?? "").Trim());
+            if (t == "" && c == "") { (e.DiscordBotToken, e.DiscordChannel, e.DiscordChat) = ("", "", false); vm.SaveEntry(); said.Text = "Bot removed."; return false; }
+            if (!DiscordChat.IsToken(t)) { said.Text = "That doesn't look like a bot token."; return false; }
+            if (!DiscordChat.IsChannelId(c)) { said.Text = "A channel ID is a long number."; return false; }
+            (e.DiscordBotToken, e.DiscordChannel, e.DiscordChat) = (t, c, chat.IsChecked == true);
+            vm.SaveEntry();
+            said.Text = "Saved.";
+            return true;
+        }
+        stack.Children.Add(token);
+        stack.Children.Add(channel);
+        stack.Children.Add(chat);
+        stack.Children.Add(Ui.Row(
+            Ui.Btn("Save bot", () => Store(), true),
+            Ui.Btn("Test bot", async () =>
+            {
+                if (!Store()) return;
+                said.Text = "Sending...";
+                var problem = await DiscordChat.Tell(e, $"👋 Test from **{e.Name}**");
+                said.Text = problem == "" ? "Sent. Check your Discord channel." : problem;
+            })));
+        stack.Children.Add(said);
+        stack.Children.Add(Ui.Muted("The bot also posts server notices, and Discord emoji and images are drawn in game. Its token is stored unencrypted on this PC."));
     }
 }
 

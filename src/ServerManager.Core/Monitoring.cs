@@ -22,6 +22,10 @@ public static partial class LogParse
         return LogLevel.Info;
     }
 
+    /// <summary>Who said what, if the line is a player's chat.</summary>
+    public static (string Name, string Text)? Chat(string line) =>
+        SaidRx().Match(line) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value) : null;
+
     /// <summary>Player name if the line is a join ("Steve joined the game"), else null.</summary>
     public static string? Joined(string line) => JoinRx().Match(line) is { Success: true } m ? m.Groups[1].Value : null;
     public static string? Left(string line) => LeftRx().Match(line) is { Success: true } m ? m.Groups[1].Value : null;
@@ -62,10 +66,11 @@ public static partial class LogParse
     [GeneratedRegex(@"^\[[^\]]*?(\d\d:\d\d:\d\d)[^\]]*\]")] private static partial Regex TimeRx();
     [GeneratedRegex(@"\bWARN(ING)?\b")] private static partial Regex WarnRx();
     [GeneratedRegex(@"\]: (\w+ chat: )?(\[Not Secure\] )?<[^>]+> ")] private static partial Regex ChatRx();
-    [GeneratedRegex(@"\]: (?:System chat: )?(\w{2,16}) joined the game")] private static partial Regex JoinRx();
-    [GeneratedRegex(@"\]: (?:System chat: )?(\w{2,16}) left the game")] private static partial Regex LeftRx();
+    [GeneratedRegex(@"^(?:\[[^\]]*\] ?)+: (?:\w+ chat: )?(?:\[Not Secure\] )?<([^>]+)> (.*)$")] private static partial Regex SaidRx();
+    [GeneratedRegex(@"^(?:\[[^\]]*\] ?)+: (?:System chat: )?(\.?\w{2,16}) joined the game")] private static partial Regex JoinRx();
+    [GeneratedRegex(@"^(?:\[[^\]]*\] ?)+: (?:System chat: )?(\.?\w{2,16}) left the game")] private static partial Regex LeftRx();
     // Before 1.20.2 the name sat inside "com.mojang.authlib.GameProfile@1a2b[id=...,name=Steve,...]".
-    [GeneratedRegex(@"\]: Disconnecting (?:\S*GameProfile\S*\bname=)?(\w{2,16})\b.*: You are not white-?listed on this server")] private static partial Regex RefusedRx();
+    [GeneratedRegex(@"\]: Disconnecting (?:\S*GameProfile\S*\bname=)?(\.?\w{2,16})\b.*: You are not white-?listed on this server")] private static partial Regex RefusedRx();
     [GeneratedRegex(@"Average time per tick: ([\d.]+) ?ms")] private static partial Regex MsptRx();
 }
 
@@ -195,15 +200,16 @@ public static class Ports
 
 public static class Discord
 {
-    public static async Task Send(string webhook, string message)
+    public static async Task<bool> Send(string webhook, string message, string name = "MC Server Manager", string? face = null)
     {
-        if (string.IsNullOrWhiteSpace(webhook)) return;
+        if (string.IsNullOrWhiteSpace(webhook)) return false;
         try
         {
-            var body = new JsonObject { ["content"] = message, ["username"] = "MC Server Manager" }.ToJsonString();
+            var body = new JsonObject { ["content"] = message, ["username"] = name, ["avatar_url"] = face, ["allowed_mentions"] = new JsonObject { ["parse"] = new JsonArray() } }.ToJsonString();
             using var c = new StringContent(body, Encoding.UTF8, "application/json");
-            using var _ = await Http.Client.PostAsync(webhook.Trim(), c);
+            using var resp = await Http.Client.PostAsync(webhook.Trim(), c);
+            return resp.IsSuccessStatusCode;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { return false; }
     }
 }
