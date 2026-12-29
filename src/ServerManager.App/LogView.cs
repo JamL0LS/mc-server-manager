@@ -13,7 +13,7 @@ namespace ServerManager.App;
 /// <summary>Colour-coded log list with a search box and level filter. Works on a live or a fixed set of lines.</summary>
 public class LogView : UserControl
 {
-    static readonly IBrush Info = Brush("#D3ECEA"), Warn = Brush("#E8C45A"), Error = Brush("#FF8579"), Chat = Brush("#3FD8C6"), Mgr = Brush("#7FB8F0"), Old = Brush("#86ABAE");
+    static readonly IBrush Info = Brush("#D3ECEA"), Warn = Brush("#E8C45A"), Error = Brush("#FF8579"), Chat = Brush("#3FD8C6"), Mgr = Brush("#7FB8F0"), Old = Brush("#86ABAE"), Help = Brush("#A9E88A");
     static IBrush Brush(string c) => new SolidColorBrush(Color.Parse(c));
 
     readonly ObservableCollection<LogLine> _shown = [];
@@ -38,7 +38,10 @@ public class LogView : UserControl
                     Text = time == "" && l?.Level != LogLevel.Manager ? l?.Text : LogParse.Message(l!.Text), TextWrapping = TextWrapping.Wrap,
                     Foreground = l?.Level switch { LogLevel.Warn => Warn, LogLevel.Error => Error, LogLevel.Chat => Chat, LogLevel.Manager => Mgr, _ => Info },
                 };
-                return new Grid { ColumnDefinitions = new ColumnDefinitions("76,*"), Children = { new TextBlock { Text = time, Foreground = Old }, Look.At(text, 1) } };
+                Control body = text;
+                if (LogExplain.Explain(l?.Text ?? "") is { } means)
+                    body = new StackPanel { Children = { text, new TextBlock { Text = "→ " + means, TextWrapping = TextWrapping.Wrap, Foreground = Help, Margin = new Thickness(0, 1, 0, 4) } } };
+                return new Grid { ColumnDefinitions = new ColumnDefinitions("76,*"), Children = { new TextBlock { Text = time, Foreground = Old }, Look.At(body, 1) } };
             }),
         };
         // Tight rows, like a terminal.
