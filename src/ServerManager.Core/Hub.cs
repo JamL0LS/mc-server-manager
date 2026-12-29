@@ -124,12 +124,10 @@ public static partial class Hub
 
     // ---------------- what the hub's console says ----------------
 
-    // A player's own chat is "<name> text", so these two forms can't be typed by hand.
-    [GeneratedRegex(@"\]: (?:\[Not Secure\] )?\[(\.?\w{2,16})\] mcsm:portal:([0-7])\s*$")] private static partial Regex PortalRx();
-    [GeneratedRegex(@"\]: (?:\[Not Secure\] )?<(\.?\w{2,16})> !hub\s*$")] private static partial Regex BackRx();
+    [GeneratedRegex(Head + @"<(\.?\w{2,16})> !hub\s*$")] private static partial Regex BackRx();
 
     public static (string Player, int Spot)? Entered(string line) =>
-        PortalRx().Match(line) is { Success: true } m ? (m.Groups[1].Value, int.Parse(m.Groups[2].Value)) : null;
+        Said(line) is (var player, "portal", var n) && int.TryParse(n, out var spot) && spot is >= 0 and < Spots ? (player, spot) : null;
 
     public static string? AsksForHub(string line) => BackRx().Match(line) is { Success: true } m ? m.Groups[1].Value : null;
 
@@ -288,11 +286,13 @@ public static partial class Hub
     /// Writes the portals into the hub's world and packs the pictures. A running hub takes the portals on /reload;
     /// a changed pack needs a restart. Returns true when the pack changed.
     /// </summary>
-    public static bool Write(ServerEntry hub, IReadOnlyList<Portal> portals, Func<Portal, Pixels> title, string address)
+    public static bool Write(ServerEntry hub, IReadOnlyList<Portal> portals, Func<Portal, Pixels> title, string address, HubExtras? extras = null)
     {
         var data = Path.Combine(Content.WorldDir(hub), "datapacks", "mcsmhub");
         if (Directory.Exists(data)) Directory.Delete(data, true); // ours alone, so old portals leave no functions behind
-        foreach (var (name, text) in Datapack(portals))
+        var files = Datapack(portals);
+        if (extras != null) AddExtras(files, portals, extras);
+        foreach (var (name, text) in files)
         {
             var path = Path.Combine(data, name);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

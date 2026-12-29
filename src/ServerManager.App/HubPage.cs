@@ -14,7 +14,7 @@ using ServerManager.Core;
 namespace ServerManager.App;
 
 /// <summary>The hub page: the hub's plaza, where servers are dragged onto spots to get a portal, then published.</summary>
-class HubPage : UserControl
+partial class HubPage : UserControl
 {
     readonly MainViewModel _vm;
     readonly HubView _view;
@@ -26,7 +26,7 @@ class HubPage : UserControl
     public HubPage(MainViewModel vm, Action close)
     {
         _vm = vm;
-        _view = new HubView(vm) { Picked = s => { _spot = s; Rebuild(); }, Moved = Move, Title = TitleOf };
+        _view = new HubView(vm) { Picked = s => { _spot = s; Rebuild(); }, Moved = Move, Sent = SendTo, Title = TitleOf };
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         var back = Look.Btn("undo", "Back to servers", close);
         DockPanel.SetDock(back, Dock.Right);
@@ -128,11 +128,10 @@ class HubPage : UserControl
         _side.Children.Add(Look.Row("home", hub.Name, hub.PlayingText, power));
 
         var publish = Look.Btn("check", "Publish", () => _ = Run(() => _vm.PublishHub(TitleOf)), true);
-        publish.IsEnabled = layout.Changed || layout.Published.Count > 0;
         var undo = Look.Btn("undo", "Previous layout", () => { layout.GoBack(); layout.Save(); Say("The earlier layout is back here. Publish to put it in the game."); Rebuild(); });
         undo.IsEnabled = layout.History.Count > 0;
         _side.Children.Add(Ui.Row(publish, undo));
-        _side.Children.Add(Ui.Muted(layout.Changed ? "Changes not in the game yet." : "The game matches this."));
+        _side.Children.Add(Ui.Muted(layout.Changed || _vm.Extras.Unpublished ? "Changes not in the game yet." : "The game matches this."));
         _side.Children.Add(_status);
 
         var address = new TextBox { Text = hub.Entry.Domain, Watermark = "Found when you publish" };
@@ -162,8 +161,13 @@ class HubPage : UserControl
         if (list.Children.Count == 1) list.Children.Add(Look.Text("Make or import a server first."));
         _side.Children.Add(Look.Card(list));
 
-        if (layout.Draft.FirstOrDefault(p => p.Spot == _spot) is { } portal) _side.Children.Add(Editor(portal));
-
+        if (layout.Draft.FirstOrDefault(p => p.Spot == _spot) is { } portal)
+        {
+            _side.Children.Add(Editor(portal));
+            _side.Children.Add(Guard(portal));
+        }
+        _side.Children.Add(Pieces());
+        _side.Children.Add(Fun());
     }
 
     Control Editor(Portal p)
@@ -214,7 +218,7 @@ class HubPage : UserControl
 }
 
 /// <summary>The plaza as it is in the game, seen from above and behind where players arrive.</summary>
-class HubView : Control
+partial class HubView : Control
 {
     const float Pitch = .62f;
     readonly MainViewModel _vm;
@@ -263,6 +267,7 @@ class HubView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        if (GrabHead(e.GetPosition(this))) return;
         var spot = SpotAt(e.GetPosition(this));
         if (_vm.Layout.Draft.FirstOrDefault(p => p.Spot == spot) is not { } p) return;
         _held = p.ServerId;
@@ -271,10 +276,11 @@ class HubView : Control
         InvalidateVisual();
     }
 
-    protected override void OnPointerMoved(PointerEventArgs e) { if (_held != null) { _mouse = e.GetPosition(this); InvalidateVisual(); } }
+    protected override void OnPointerMoved(PointerEventArgs e) { if (_held != null || _head != null) { _mouse = e.GetPosition(this); InvalidateVisual(); } }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        if (DropHead(e.GetPosition(this))) return;
         if (_held is not { } id) return;
         _held = null;
         var at = e.GetPosition(this);
@@ -355,7 +361,8 @@ class HubView : Control
             ctx.DrawGeometry(new SolidColorBrush(Color.Parse("#8A8F94")), null, floor);
         }
         var draft = _vm.Layout.Draft;
-        var over = _held != null ? SpotAt(_mouse) : -1;
+        var over = _held != null || _head != null ? SpotAt(_mouse) : -1;
+        DrawWires(ctx);
         // Far spots first, so nearer portals stand in front of them.
         foreach (var i in Enumerable.Range(0, Core.Hub.Spots).OrderBy(i => Core.Hub.At(i).Z))
         {
@@ -370,7 +377,7 @@ class HubView : Control
                 continue;
             }
             var server = _vm.Servers.FirstOrDefault(v => v.Entry.Id == p.ServerId);
-            var (look, info) = server == null ? (PortalLook.Crashed, new List<string> { "This server was removed" }) : MainViewModel.PortalState(server, p.Title);
+            var (look, info) = server == null ? (PortalLook.Crashed, new List<string> { "This server was removed" }) : MainViewModel.PortalState(server, _vm.ShutNow(p.ServerId));
             var frame = look == PortalLook.Open && !Motion.Off ? _tick % HubArt.Frames : 0;
             var key = (p.Colour, p.Colour2, look, frame);
             if (!_frames.TryGetValue(key, out var picture))
@@ -391,5 +398,6 @@ class HubView : Control
             ctx.DrawImage(title, new Rect(middle.X - tw / 2, middle.Y - 1.6 * s - th, tw, th));
             Words(ctx, string.Join("\n", info), middle + new Point(0, 1.5 * s), 10, Brushes.White);
         }
+        DrawHeads(ctx);
     }
 }

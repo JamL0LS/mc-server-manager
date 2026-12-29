@@ -106,6 +106,13 @@ public static class DoorRules
         return Say(status, $"{e.Name} is waking up. Join again in about a minute.");
     }
 
+    /// <summary>On the server's whitelist or an operator.</summary>
+    public static bool Whitelisted(ServerEntry e, string player) => Listed(e, "whitelist.json", "name", player) || Listed(e, "ops.json", "name", player);
+
+    /// <summary>Could get in, so may also start it from the hub.</summary>
+    public static bool MayWake(ServerEntry e, string player) => !Listed(e, "banned-players.json", "name", player) &&
+        (PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "white-list").Value != "true" || Whitelisted(e, player));
+
     static bool Listed(ServerEntry e, string file, string key, string value)
     {
         var path = Path.Combine(e.Folder, file);

@@ -38,7 +38,11 @@ public partial class MainViewModel
 
     void Watch(ServerViewModel s) => s.Process.Output += line =>
     {
-        if (s.Entry.IsHub) { if (Core.Hub.Entered(line) is var (player, spot)) Dispatcher.UIThread.Post(() => Enter(player, spot)); }
+        if (s.Entry.IsHub)
+        {
+            var at = DateTime.Now; // for game times, taken before waiting for the window
+            if (Core.Hub.Said(line) is var (player, what, arg)) Dispatcher.UIThread.Post(() => Heard(player, what, arg, at));
+        }
         else if (s.Entry.DoorName != "" && Core.Hub.AsksForHub(line) is { } back) Dispatcher.UIThread.Post(() => { if (Hub is { } hub) Send(back, s, hub); });
     };
 
@@ -57,13 +61,22 @@ public partial class MainViewModel
 
     void Enter(string player, int spot)
     {
-        if (Hub is not { } hub || Layout.Published.FirstOrDefault(p => p.Spot == spot) is not { } portal) return;
-        if (Servers.FirstOrDefault(s => s.Entry.Id == portal.ServerId) is not { } s || s.Entry.DoorName == "") { Tell(player, "That portal isn't connected yet."); return; }
-        if (!_knocks.TryGetValue(player, out var k)) return;
+        if (Hub == null || Layout.Published.FirstOrDefault(p => p.Spot == spot) is not { } portal) return;
+        if (Server(portal.ServerId) is not { } s || s.Entry.DoorName == "") { Tell(player, "That portal isn't connected yet."); return; }
+        var key = _keys.Remove(player, out var k) && k.Spot == spot && DateTime.Now - k.At < TimeSpan.FromSeconds(10);
+        var shut = Extras.Shut(s.Entry.Id, DoorRules.Whitelisted(s.Entry, player), key, Hub.OnlinePlayers.Count, Pressed(s.Entry.Id), DateTime.Now);
+        if (shut != "") Tell(player, shut);
+        else Travel(player, s, portal.Title);
+    }
+
+    /// <summary>Takes a player in the hub to a server, waking it or saying what's in the way.</summary>
+    void Travel(string player, ServerViewModel s, string title)
+    {
+        if (Hub is not { } hub || !_knocks.TryGetValue(player, out var k)) return;
         if (s.Entry.Protocol != 0 && k.Protocol != s.Entry.Protocol)
         {
             _picks[player] = (s.Entry.DoorName, DateTime.Now.AddMinutes(30)); // coming back with the right version lands there
-            Tell(player, $"{portal.Title} needs Minecraft {s.Entry.McVersion}. Join this address again with that version and you'll land there.");
+            Tell(player, $"{title} needs Minecraft {s.Entry.McVersion}. Join this address again with that version and you'll land there.");
             if (s.HasMods) _ = OfferMods(player, s);
             return;
         }
@@ -86,13 +99,15 @@ public partial class MainViewModel
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException) { Tell(player, "Ask the owner which mods you need."); }
     }
 
-    public static (PortalLook Look, List<string> Info) PortalState(ServerViewModel s, string title)
+    public static (PortalLook Look, List<string> Info) PortalState(ServerViewModel s, string shut = "")
     {
         var crashed = s.IsStopped && s.CrashText != "";
         var look = crashed ? PortalLook.Crashed : s.IsStopped ? PortalLook.Asleep : PortalLook.Open;
         var info = new List<string> { crashed ? "Crashed" : s.IsStopped ? s.Asleep ? "Asleep. Walk in to wake it" : "Turned off" : s.PlayingText, $"Minecraft {s.Entry.McVersion}" };
         if (s.HasMods && Directory.Exists(Content.ModsDir(s.Entry)) && Directory.GetFiles(Content.ModsDir(s.Entry), "*.jar").Length is > 0 and var n) info.Add($"+ {n} mods");
-        return (look, info);
+        if (shut == "") return (look, info);
+        info.Insert(0, shut);
+        return (look == PortalLook.Open ? PortalLook.Asleep : look, info); // a shut portal is dark
     }
 
     void TickHub()
@@ -102,7 +117,7 @@ public partial class MainViewModel
             if (!s.Ready) { _asked.Remove(s.Entry.Id); continue; }
             if (!s.Entry.IsHub && _asked.Add(s.Entry.Id)) _ = Learn(s);
         }
-        if (Hub is not { IsRunning: true } hub) { _hubUp = default; _shownPortals.Clear(); return; }
+        if (Hub is not { IsRunning: true } hub) { _hubUp = default; _shownPortals.Clear(); ResetExtras(); return; }
         if (_hubUp == default) _hubUp = DateTime.Now;
 
         foreach (var (player, w) in _waiting.ToList())
@@ -116,13 +131,14 @@ public partial class MainViewModel
         foreach (var p in Layout.Published)
         {
             if (Servers.FirstOrDefault(s => s.Entry.Id == p.ServerId) is not { } s) continue;
-            var (look, info) = PortalState(s, p.Title);
+            var (look, info) = PortalState(s, ShutNow(s.Entry.Id));
             var now = (look, string.Join("\n", info));
             if (_shownPortals.GetValueOrDefault(p.Spot) == now && _shownPortals.ContainsKey(p.Spot)) continue;
             _shownPortals[p.Spot] = now;
             hub.Process.Send(Core.Hub.SetLook(p.Spot, look), echo: false);
             hub.Process.Send(Core.Hub.SetInfo(p.Spot, info), echo: false);
         }
+        TickExtras(hub);
     }
 
     async Task Learn(ServerViewModel s)
@@ -171,12 +187,15 @@ public partial class MainViewModel
             try { hub.Entry.Domain = await Reach.PublicIp(); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { notes.Add("Couldn't find your public address, so players won't get the pictures yet. Type the address and publish again."); }
         }
-        var changed = Core.Hub.Write(hub.Entry, Layout.Draft, title, hub.Entry.Domain);
+        var changed = Core.Hub.Write(hub.Entry, Layout.Draft, title, hub.Entry.Domain, Extras);
         Layout.Publish(); // only once it's really written
         Layout.Save();
+        Extras.Unpublished = false;
+        Extras.Save();
         Save();
         ApplyDoor();
         _shownPortals.Clear();
+        ResetExtras();
         _hubUp = DateTime.Now;
         if (!hub.IsStopped)
         {
