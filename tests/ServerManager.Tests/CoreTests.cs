@@ -254,6 +254,25 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task StopWhileLoadingClosesAtOnceAndStaysOff()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var java = FakeJava();
+        File.WriteAllText(java, "#!/bin/sh\nsleep 30\n"); // never finishes loading and never reads "stop"
+        var sp = new ServerProcess(new ServerEntry { Folder = _dir, Type = ServerType.Vanilla, Jar = "x.jar", AutoRestart = true })
+        { ResolveJava = _ => Task.FromResult<string?>(java), RestartDelay = TimeSpan.FromMilliseconds(50) };
+        bool? byUser = null;
+        sp.Exited += (_, u) => byUser = u;
+        await sp.Start();
+        Assert.True(sp.CanCancelStart);
+        await sp.Stop();
+        await WaitFor(() => byUser != null);
+        Assert.True(byUser);
+        await Task.Delay(300);
+        Assert.Equal(ServerState.Stopped, sp.State);
+    }
+
+    [Fact]
     public async Task AutoRestartsAfterCrash()
     {
         if (OperatingSystem.IsWindows()) return;

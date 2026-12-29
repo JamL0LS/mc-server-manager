@@ -287,15 +287,17 @@ public partial class MainWindow : Window
     {
         // What these two pages offer depends on whether the server runs or is busy.
         if (_state != (_state = (_shown?.IsStopped, _shown?.IsBusy)) && _page is Biome.World or Biome.Players) Fill(_pages[_page]!);
-        if (e.PropertyName == nameof(ServerViewModel.StatusText)) ShowPower();
+        // While starting, keep checking: Calcite and custom jars come up without the status changing.
+        if (e.PropertyName == nameof(ServerViewModel.StatusText) || _shown?.Process.State == ServerState.Starting) ShowPower();
         if (e.PropertyName is nameof(ServerViewModel.LastNote) or nameof(ServerViewModel.BusyText)) ShowNote();
     }
 
     void ShowPower()
     {
         var stopped = _shown?.IsStopped ?? true;
-        PowerButton.IsEnabled = _shown != null && _shown.Process.State != ServerState.Stopping;
-        PowerText.Text = stopped ? "Start" : "Stop";
+        PowerButton.IsEnabled = _shown != null;
+        PowerText.Text = stopped ? "Start" : _shown!.Process.CanCancelStart ? "Cancel start"
+            : _shown.Process.State == ServerState.Stopping ? "Force stop" : "Stop";
         PowerIcon.Data = Geometry.Parse(stopped ? "M0 0L10 6L0 12Z" : "M0 0H12V12H0Z");
         CommandBox.IsEnabled = SendButton.IsEnabled = !stopped;
     }
@@ -315,7 +317,17 @@ public partial class MainWindow : Window
     {
         if (_shown is not { } s) return;
         Sounds.Play(s.IsStopped ? "start" : "stop");
-        if (s.IsStopped) await s.StartCommand.ExecuteAsync(null); else await s.StopCommand.ExecuteAsync(null);
+        if (s.IsStopped) await s.StartCommand.ExecuteAsync(null);
+        else if (s.Process.State == ServerState.Stopping) await ForceStop(s);
+        else await s.StopCommand.ExecuteAsync(null);
+    }
+
+    async Task ForceStop(ServerViewModel s)
+    {
+        if (!s.Process.CanCancelStart && await Dialogs.Choose(this, $"Force stop {s.Name}?",
+            "This closes the server right away without saving. Anything since its last save is lost.",
+            "Force stop", "Cancel") != 0) return;
+        if (s.KillCommand.CanExecute(null)) s.KillCommand.Execute(null);
     }
 
     void Command_KeyDown(object? sender, KeyEventArgs e) { if (e.Key == Key.Enter) Send(); }
@@ -407,7 +419,7 @@ public partial class MainWindow : Window
             list.Children.Add(Item("Open its folder", () => cur.OpenFolderCommand.Execute(null)));
             if (cur.CanChangeVersion) list.Children.Add(Item("Change Minecraft version", () => _ = ChangeVersion(cur), cur.IsStopped));
             list.Children.Add(Item("Restart", () => cur.RestartCommand.Execute(null), cur.IsActive));
-            list.Children.Add(Item("Force stop (no save)", () => cur.KillCommand.Execute(null), cur.IsActive));
+            list.Children.Add(Item("Force stop (no save)", () => _ = ForceStop(cur), cur.IsActive));
             list.Children.Add(Item("Remove from this list", () => _ = Remove(cur)));
         }
         menu = Menu(ServerButton, new ScrollViewer { Content = list, MaxHeight = Math.Max(240, ClientSize.Height - 160) }, 340);

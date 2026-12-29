@@ -24,6 +24,7 @@ public class ServerProcess
 
     Process? _proc;
     bool _userStopped;
+    int _run; // goes up when a start is called off, so the abandoned one launches nothing
     readonly List<DateTime> _crashes = [];
 
     public ServerProcess(ServerEntry entry) => Entry = entry;
@@ -61,11 +62,12 @@ public class ServerProcess
         if (State != ServerState.Stopped) return;
         _userStopped = false;
         SetState(ServerState.Starting);
+        var run = ++_run;
         try
         {
             if (Entry.Type != ServerType.Calcite) Emit($"[Manager] Preparing Java {Entry.JavaMajor}...");
             var java = await ResolveJava(Entry);
-            if (_userStopped) { SetState(ServerState.Stopped); return; } // Stop was pressed while Java was being prepared
+            if (run != _run) return;
             var psi = Launch.Build(Entry, java);
             Emit($"[Manager] Starting: {Path.GetFileName(psi.FileName)} {string.Join(' ', psi.ArgumentList)}");
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -82,6 +84,7 @@ public class ServerProcess
         }
         catch (Exception ex)
         {
+            if (run != _run) return;
             Emit($"[Manager] Could not start: {ex.Message}");
             SetState(ServerState.Stopped);
         }
@@ -129,9 +132,15 @@ public class ServerProcess
         }
     }
 
-    /// <summary>Asks the server to save and stop; kills it if it hasn't stopped in time.</summary>
+    /// <summary>Still loading, so nobody has played and there is nothing to save.
+    /// Calcite and custom jars may never print "Done", so for them an open port means they're up.</summary>
+    public bool CanCancelStart => State == ServerState.Starting &&
+        (Entry.Type is not (ServerType.Calcite or ServerType.CustomJar) || Ports.IsFree(Ports.ServerPort(Entry)));
+
+    /// <summary>Asks the server to save and stop (one that is still loading is closed at once); kills it if it hasn't stopped in time.</summary>
     public async Task Stop()
     {
+        if (CanCancelStart) { Kill(); return; }
         _userStopped = true;
         var p = _proc;
         if (p == null || p.HasExited) return;
@@ -149,6 +158,13 @@ public class ServerProcess
     public void Kill()
     {
         _userStopped = true;
+        if (_proc == null && State == ServerState.Starting) // Java is still being prepared
+        {
+            _run++;
+            SetState(ServerState.Stopped);
+            Exited?.Invoke(0, true);
+            return;
+        }
         try { _proc?.Kill(true); } catch (InvalidOperationException) { }
     }
 
