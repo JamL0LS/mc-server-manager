@@ -47,7 +47,7 @@ public static class Backups
     {
         var removed = new List<string>();
         if (e.KeepBackups <= 0 || !Directory.Exists(Dir(e))) return removed;
-        foreach (var kind in new[] { "scheduled", "before-update", "before-restore", "before-trim" })
+        foreach (var kind in new[] { "scheduled", "before-update", "before-restore", "before-trim", "before-rollback" })
             foreach (var old in Directory.GetFiles(Dir(e), $"{kind}-*.zip").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Skip(e.KeepBackups))
             {
                 try { File.Delete(old); removed.Add(Path.GetFileName(old)); }

@@ -39,7 +39,7 @@ public static class Trim
     }
 
     /// <summary>A server started outside the app holds session.lock; trimming under it would wreck the world.</summary>
-    static void CheckClosed(ServerEntry e)
+    public static void CheckClosed(ServerEntry e)
     {
         var path = Path.Combine(Content.WorldDir(e), "session.lock");
         if (!File.Exists(path)) return;

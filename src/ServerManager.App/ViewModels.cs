@@ -120,6 +120,8 @@ public partial class ServerViewModel : ObservableObject
             RestartCommand.NotifyCanExecuteChanged();
             KillCommand.NotifyCanExecuteChanged();
             SendCommand.NotifyCanExecuteChanged();
+            // Chunks an interrupted run left force loaded would cost speed for good.
+            if (Process.State == ServerState.Running && PregenStop == null) Pregen.Release(Entry, c => Process.Send(c, echo: false));
             if (Process.State == ServerState.Running) _ = Discord.Send(Entry.DiscordWebhook, $"🟢 **{Entry.Name}** is online.");
             if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); }
         });
@@ -337,6 +339,11 @@ public partial class ServerViewModel : ObservableObject
             return;
         }
         PortConflict = "";
+        if (PackHost.IsHosting(Entry) && await WorldTools.Host(Entry) is { } host) // the public IP may have changed
+        {
+            PackHost.Readdress(Entry, host, AppSettings.Current.PackPort);
+            if (Process.State != ServerState.Stopped || IsBusy) return; // changed while we looked
+        }
         _tickSupported = true;
         LagWarning = "";
         LagAt = null;
@@ -357,6 +364,47 @@ public partial class ServerViewModel : ObservableObject
 
     public string FixPortLabel => $"Use port {_suggestedPort} instead";
     partial void OnPortConflictChanged(string value) => OnPropertyChanged(nameof(FixPortLabel));
+
+    /// <summary>Set while land is being made ahead of time.</summary>
+    public CancellationTokenSource? PregenStop { get; private set; }
+    public double PregenDone { get; private set; }
+    public string PregenText { get; private set; } = "";
+
+    public async Task Pregenerate(int x, int z, int radius)
+    {
+        if (PregenStop != null || !IsRunning) return;
+        var stop = PregenStop = new CancellationTokenSource();
+        (PregenDone, PregenText) = (0, "Starting...");
+        void Send(string c) => Process.Send(c, echo: false);
+        var kept = new List<(int X, int Z)>();
+        void Hear(string line) { lock (kept) kept.AddRange(Pregen.Loaded(line)); }
+        try
+        {
+            Pregen.Release(Entry, Send);
+            // Note what is force loaded already, so it can stay that way.
+            Process.Output += Hear;
+            Send("forceload query");
+            await Task.Delay(2000, stop.Token);
+            Process.Output -= Hear;
+            var told = -1;
+            await new Pregen(Entry, Send, () => IsRunning).Run(x, z, radius, kept, new Progress<(int Done, int Total)>(p =>
+            {
+                if (PregenStop != stop) return; // reported after the end
+                PregenDone = (double)p.Done / p.Total;
+                PregenText = $"{PregenDone:P0} done ({p.Done * 256:N0} of {p.Total * 256:N0} chunks).";
+                if ((int)(PregenDone * 10) is var tenth && tenth != told) { told = tenth; Log($"Making land: {PregenText}"); }
+            }), stop.Token);
+            PregenText = "Done. The land is made.";
+        }
+        catch (OperationCanceledException) { PregenText = "Stopped. Start again to carry on."; }
+        catch (Exception ex) { PregenText = ex.Message; }
+        finally
+        {
+            Process.Output -= Hear;
+            PregenStop = null;
+            Log($"Making land: {PregenText}");
+        }
+    }
 
     readonly HashSet<ScheduledTask> _runningTasks = [];
 

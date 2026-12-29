@@ -39,6 +39,9 @@ public partial class MainWindow : Window
         {
             AppUpdate.CleanUp();
             PhonePanel.Apply(Vm);
+            foreach (var s in Vm.Servers)
+                try { PackHost.Register(s.Entry, AppSettings.Current.PackPort); }
+                catch (Exception ex) when (ex is System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException) { s.Log($"Couldn't hand out the resource pack: {ex.Message}"); }
             try { if (await AppUpdate.Check() is { } r) ShowUpdate(r); } catch (Exception) { } // offline: stay quiet
         };
         DataContextChanged += (_, _) =>

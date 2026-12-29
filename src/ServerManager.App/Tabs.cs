@@ -877,8 +877,14 @@ class Inventory : StackPanel
             await Fill();
         };
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        head.Children.Add(Look.Two("What they're carrying", state == null ? "" : $"Saved {(state.Saved.Date == DateTime.Today ? $"at {state.Saved:t}" : $"on {state.Saved:d MMM, t}")}. The server does that every few minutes.", 16));
+        head.Children.Add(Look.Two("What they're carrying", state == null ? "" : $"Saved {(state.Saved.Date == DateTime.Today ? $"at {state.Saved:t}" : $"on {state.Saved:d MMM}, {state.Saved:t}")}. The server does that every few minutes.", 16));
         if (_here && _vm.IsRunning) head.Children.Add(Look.At(save, 1));
+        else if (!_here && state != null) head.Children.Add(Look.At(Ui.Btn("From a backup...", async () =>
+        {
+            if (Skins.Uuid(entry.Folder, _who) is not { } id) return;
+            await WorldTools.RestorePlayer(Ui.Owner(this), _vm, _who, id);
+            await Fill();
+        }), 1));
         if (state == null)
         {
             Children.Clear();

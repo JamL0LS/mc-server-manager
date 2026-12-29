@@ -53,6 +53,9 @@ public class AppSettings
     /// <summary>Blurred, Scenery, Block wall or Plain.</summary>
     public string Background { get; set; } = "Blurred";
 
+    /// <summary>Where players download hosted resource packs from.</summary>
+    public int PackPort { get; set; } = 8765;
+
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
     public static AppSettings Current => _current ??= Load();

@@ -85,6 +85,13 @@ public class WorldsTab : UserControl, IServerTab
         Tool("undo", "Reset the Nether", () => _ = Reset("DIM-1", "Nether"), stopped && Worlds.DimensionDirs(e, "DIM-1").Count > 0);
         Tool("undo", "Reset the End", () => _ = Reset("DIM1", "End"), stopped && Worlds.DimensionDirs(e, "DIM1").Count > 0);
         Tool("folder", "Disk space", () => _ = DiskWindow.Show(Ui.Owner(this), vm, () => Load(vm)), true);
+        Tool("undo", "Roll back an area", () => _ = WorldTools.Rollback(Ui.Owner(this), vm, () => Load(vm)), free);
+        // Both are Java server commands; Calcite isn't known to have them.
+        if (e.Type != ServerType.Calcite)
+        {
+            Tool("map", "World border", () => _ = WorldTools.WorldBorder(Ui.Owner(this), vm), true);
+            Tool("plus", "Make land early", () => _ = WorldTools.Pregenerate(Ui.Owner(this), vm), true);
+        }
         if (!vm.IsStopped) _left.Children.Add(Ui.Muted("Stop the server to change worlds or bring back a backup."));
 
         // Backups
@@ -97,14 +104,14 @@ public class WorldsTab : UserControl, IServerTab
         _right.Children.Add(_status);
         static Grid Fact(string a, string b) => new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { new TextBlock { Text = a }, Look.At(new TextBlock { Text = b }, 1) } };
         var next = e.Schedules.Where(t => t.Kind == "Backup").Select(t => t.NextRun(DateTime.Now)).Where(t => t != null).Min();
-        _right.Children.Add(Fact("Next one", next is { } n ? n.Date == DateTime.Today ? $"{n:t}" : $"{n:d MMM, t}" : "Not planned"));
+        _right.Children.Add(Fact("Next one", next is { } n ? n.Date == DateTime.Today ? $"{n:t}" : $"{n:d MMM}, {n:t}" : "Not planned"));
         var backups = BackupRestore.List(e);
         _right.Children.Add(Fact("All together", backups.Sum(b => b.Length) is var all && all >= 1L << 30 ? $"{all / 1073741824.0:0.0} GB" : $"{all / 1048576.0:0} MB"));
         if (backups.Count == 0) _right.Children.Add(Ui.Muted("No backups yet."));
         foreach (var b in backups.Take(30))
         {
-            var kind = b.Name.StartsWith("reset-") ? "Before a reset" : b.Name.StartsWith("before-trim") ? "Before a trim" : b.Name.StartsWith("scheduled") ? "Planned" : b.Name.StartsWith("manual") ? "Made by you" : "Made by the app";
-            var text = Look.Two(b.LastWriteTime.Date == DateTime.Today ? $"Today, {b.LastWriteTime:t}" : $"{b.LastWriteTime:d MMM, t}", $"{kind}, {b.Length / 1048576.0:0} MB");
+            var kind = Kind(b.Name);
+            var text = Look.Two(b.LastWriteTime.Date == DateTime.Today ? $"Today, {b.LastWriteTime:t}" : $"{b.LastWriteTime:d MMM}, {b.LastWriteTime:t}", $"{kind}, {b.Length / 1048576.0:0} MB");
             ToolTip.SetTip(text, b.Name);
             var back = Btn("Use", () => _ = Restore(b), stopped && !b.Name.StartsWith("reset-"));
             back.Classes.Add("accent");
@@ -116,6 +123,8 @@ public class WorldsTab : UserControl, IServerTab
         _right.Children.Add(folder);
         ShowMap();
     }
+
+    public static string Kind(string name) => name.StartsWith("reset-") ? "Before a reset" : name.StartsWith("before-trim") ? "Before a trim" : name.StartsWith("before-rollback") ? "Before a rollback" : name.StartsWith("scheduled") ? "Planned" : name.StartsWith("manual") ? "Made by you" : "Made by the app";
 
     async Task NewWorld()
     {
@@ -265,14 +274,20 @@ public class WorldsTab : UserControl, IServerTab
                     : $"Found {r.Regions} region file(s) but couldn't draw them" + (r.Skipped != "" ? $": {r.Skipped}." : ". Try a bigger size.");
                 return;
             }
-            var bmp = new WriteableBitmap(new PixelSize(r.Size, r.Size), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
-            using (var fb = bmp.Lock())
-                for (int y = 0; y < r.Size; y++)
-                    System.Runtime.InteropServices.Marshal.Copy((int[])(object)r.Pixels, y * r.Size, fb.Address + y * fb.RowBytes, r.Size);
+            var bmp = Picture(r);
             Maps[key] = (bmp, $"The Overworld around spawn ({x}, {z}) at {DateTime.Now:t}. North is up." + (r.Skipped != "" ? $" Skipped: {r.Skipped}." : ""));
         }
         catch (Exception ex) { _mapText.Text = $"Couldn't draw the map: {ex.Message}"; return; }
         finally { _drawing = false; if (_sizes.Children.Count > 0) _sizes.Children[^1].IsEnabled = true; }
         if (_vm != null) ShowMap(); // also draws the size or server picked meanwhile
+    }
+
+    public static WriteableBitmap Picture(WorldMap.Result r)
+    {
+        var bmp = new WriteableBitmap(new PixelSize(r.Size, r.Size), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+        using var fb = bmp.Lock();
+        for (int y = 0; y < r.Size; y++)
+            System.Runtime.InteropServices.Marshal.Copy((int[])(object)r.Pixels, y * r.Size, fb.Address + y * fb.RowBytes, r.Size);
+        return bmp;
     }
 }
