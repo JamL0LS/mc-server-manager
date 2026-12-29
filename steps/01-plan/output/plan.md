@@ -116,3 +116,8 @@ This part is for the build step. You can skip it.
 | `ServerManager.App/ServerManager.App.csproj` | Changed | Font asset, version 0.8.0 |
 
 Tests for `GameTextures`, `PlayerData` and mod icons go in `tests/ServerManager.Tests/`. `README.md` gets the font credit.
+
+## Added by Hosps after approval (2026-12-29)
+- Stage 3: 3D blocks and items also work for mods, using the block models and textures inside the mod files. This replaces "a plain tile" for modded items, which stays only as the fallback.
+- Stage 3: use only the modern vanilla textures, never the old programmer art ones. Chests, hoppers, repeaters and similar blocks use their real game models, not a flat icon.
+- Mods and plugins are two separate tabs. The Mods tab holds no plugins; Plugins gets its own tab when Paper support is built.
