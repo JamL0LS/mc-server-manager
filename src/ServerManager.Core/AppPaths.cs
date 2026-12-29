@@ -52,6 +52,8 @@ public class AppSettings
     public string GameFolder { get; set; } = "";
     /// <summary>Blurred, Scenery, Block wall or Plain.</summary>
     public string Background { get; set; } = "Blurred";
+    /// <summary>Set once the user turns on the 3D map, which needs them to accept Mojang's EULA.</summary>
+    public bool Map3dAccepted { get; set; }
 
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;

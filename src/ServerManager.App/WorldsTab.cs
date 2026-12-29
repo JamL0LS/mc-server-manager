@@ -22,9 +22,12 @@ public class WorldsTab : UserControl, IServerTab
     readonly StackPanel _left = new() { Spacing = 6 }, _right = new() { Spacing = 8 };
     readonly StackPanel _sizes = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     readonly Border _note;
+    readonly Map3DView _three = new(Paper) { IsVisible = false };
+    static bool _show3d; // stays picked when the page is rebuilt
     ServerViewModel? _vm;
     int _size = 1;
     bool _drawing;
+    Button? _redraw;
 
     public WorldsTab()
     {
@@ -38,14 +41,24 @@ public class WorldsTab : UserControl, IServerTab
         (right.HorizontalAlignment, right.VerticalAlignment) = (HorizontalAlignment.Right, VerticalAlignment.Top);
         (middle.HorizontalAlignment, middle.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Top);
         _note = new Border { Child = _mapText, Background = new SolidColorBrush(Color.Parse("#CC0D1624")), Padding = new Thickness(10, 6), CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, MaxWidth = 360 };
-        var over = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(24, 14, 24, 164), Children = { left, Look.At(new Panel { Children = { middle, _note } }, 1), Look.At(right, 2) } };
+        _three.Margin = new Thickness(10, 58, 10, 0); // below the size picker
+        var over = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(24, 14, 24, 164), Children = { left, Look.At(new Panel { Children = { _three, middle, _note } }, 1), Look.At(right, 2) } };
         SizeChanged += (_, e) =>
         {
+            _narrow = e.NewSize.Width < 1100;
+            FitPanels();
             ((Border)left.Child!).Width = e.NewSize.Width < 1000 ? 172 : 212;
             ((Border)right.Child!).Width = e.NewSize.Width < 1000 ? 266 : 316;
         };
         Content = new Panel { Children = { _map, over } };
+        _sides = [left, right];
     }
+
+    readonly Control[] _sides;
+    bool _narrow;
+
+    // In a narrow window the 3D map gets the room of the side panels.
+    void FitPanels() { foreach (var c in _sides) c.IsVisible = !(_show3d && _narrow); }
 
     public void Load(ServerViewModel vm)
     {
@@ -191,6 +204,7 @@ public class WorldsTab : UserControl, IServerTab
         if (await Dialogs.Choose(Ui.Owner(this), $"Reset the {label}?",
                 $"Everything built in the {label} is removed and it generates fresh next start. A zip of the old one is saved in backups.",
                 $"Reset the {label}", "Cancel") != 0) return;
+        Map3DView.Stop();
         await Run($"Resetting the {label}...", async () => !_vm!.IsStopped ? "Stop the server first." :
             await Worlds.ResetDimension(_vm!.Entry, dim) is { } zip ? $"The {label} was reset. Old copy: {Path.GetFileName(zip)}" : "Nothing to reset.");
     }
@@ -203,6 +217,7 @@ public class WorldsTab : UserControl, IServerTab
         if (await Dialogs.Choose(Ui.Owner(this), "Bring back this backup?",
                 $"The server folder goes back to how it was in {b.Name}. A backup of how it is now is made first, so you can undo this.",
                 "Bring it back", "Cancel") != 0) return;
+        Map3DView.Stop();
         await Run("Restoring...", async () =>
         {
             var vm = _vm!;
@@ -227,6 +242,26 @@ public class WorldsTab : UserControl, IServerTab
     void ShowMap()
     {
         _sizes.Children.Clear();
+        _map.IsVisible = _note.IsVisible = !_show3d;
+        _three.IsVisible = _show3d;
+        FitPanels();
+        if (_show3d)
+        {
+            Button Flat(string text, string tip, Action a)
+            {
+                var button = Ui.Btn(text, a);
+                button.Classes.Add("flat");
+                ToolTip.SetTip(button, tip);
+                _sizes.Children.Add(button);
+                return button;
+            }
+            Flat("Flat map", "Back to the quick map from above", () => { _show3d = false; _three.Close(); ShowMap(); });
+            Flat("Reload", "Load the 3D map again", _three.Reload);
+            Flat("Browser", "Open the 3D map in your web browser", Map3DView.OpenInBrowser);
+            Flat("Turn off", "Stop drawing the 3D map", () => { Map3DView.Stop(); _show3d = false; _three.Close(); ShowMap(); });
+            _three.Open(_vm!);
+            return;
+        }
         for (int i = 0; i < Radius.Length; i++)
         {
             var at = i;
@@ -235,9 +270,13 @@ public class WorldsTab : UserControl, IServerTab
             ToolTip.SetTip(b, $"Show {Radius[i] * 2:N0} blocks around the spawn point");
             _sizes.Children.Add(b);
         }
-        var draw = Look.Small("undo", "Draw the map again", () => _ = Draw(fresh: true));
+        var draw = _redraw = Look.Small("undo", "Draw the map again", () => _ = Draw(fresh: true));
         draw.IsEnabled = !_drawing;
         _sizes.Children.Add(draw);
+        var three = Ui.Btn("3D", () => { _show3d = true; ShowMap(); });
+        three.Classes.Add("flat");
+        ToolTip.SetTip(three, "A 3D map you can fly around, made by BlueMap");
+        _sizes.Children.Add(three);
         if (Maps.TryGetValue(MapKey, out var m)) { _map.Source = m.Map; _mapText.Text = m.Text; }
         else if (!_drawing) { _map.Source = null; _ = Draw(fresh: false); }
     }
@@ -271,7 +310,7 @@ public class WorldsTab : UserControl, IServerTab
             Maps[key] = (bmp, $"The Overworld around spawn ({x}, {z}) at {DateTime.Now:t}. North is up." + (r.Skipped != "" ? $" Skipped: {r.Skipped}." : ""));
         }
         catch (Exception ex) { _mapText.Text = $"Couldn't draw the map: {ex.Message}"; return; }
-        finally { _drawing = false; if (_sizes.Children.Count > 0) _sizes.Children[^1].IsEnabled = true; }
+        finally { _drawing = false; if (_redraw != null) _redraw.IsEnabled = true; }
         if (_vm != null) ShowMap(); // also draws the size or server picked meanwhile
     }
 }
