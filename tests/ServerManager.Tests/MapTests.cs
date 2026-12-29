@@ -130,6 +130,10 @@ public class BlueMapTests
         Assert.Equal(["nether.conf", "overworld.conf"], Directory.GetFiles(Path.Combine(dir, "maps")).Select(Path.GetFileName).Order());
         Assert.Contains("26.4.1", BlueMap.Args(e));
         Assert.DoesNotContain("-n", BlueMap.Args(e));
+        // Paper before 26.1: the Nether sits in world_nether beside the world.
+        Directory.CreateDirectory(Path.Combine(e.Folder, "world_nether", "DIM-1"));
+        BlueMap.WriteConfig(e, dir, Path.Combine(root, "data"), 1234);
+        Assert.Contains("world_nether\"", File.ReadAllText(Path.Combine(dir, "maps", "nether.conf")));
         Directory.Delete(root, true);
     }
 }

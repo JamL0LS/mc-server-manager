@@ -98,7 +98,7 @@ public sealed class BlueMap : IDisposable
         foreach (var old in Directory.GetFiles(maps, "*.conf")) File.Delete(old);
         void Map(string id, string name, string dimension, int sorting, string extra) =>
             File.WriteAllText(Path.Combine(maps, id + ".conf"),
-                $"world: {Text(world)}\ndimension: \"minecraft:{dimension}\"\nname: \"{name}\"\nsorting: {sorting}\n{extra}");
+                $"world: {Text(MapWorld(world, dimension))}\ndimension: \"minecraft:{dimension}\"\nname: \"{name}\"\nsorting: {sorting}\n{extra}");
 
         Map("overworld", "Overworld", "overworld", 0, $"start-pos: {{ x: {x}, z: {z} }}\nambient-light: 0.1\ncave-detection-ocean-floor: -5\n");
         if (Worlds.DimensionDirs(e, "DIM-1").Count > 0)
@@ -106,6 +106,13 @@ public sealed class BlueMap : IDisposable
                 "render-mask: [ {}, { subtract: true, min-y: 90, max-y: 127 } ]\n"); // cuts off the bedrock roof
         if (Worlds.DimensionDirs(e, "DIM1").Count > 0)
             Map("end", "End", "the_end", 2, "sky-color: \"#080010\"\nvoid-color: \"#080010\"\nambient-light: 0.6\nremove-caves-below-y: -10000\n");
+    }
+
+    // Paper before 26.1 keeps the Nether and End in folders beside the world.
+    static string MapWorld(string world, string dimension)
+    {
+        var (side, dim) = dimension switch { "the_nether" => ("_nether", "DIM-1"), "the_end" => ("_the_end", "DIM1"), _ => ("", "") };
+        return side != "" && Directory.Exists(Path.Combine(world + side, dim)) ? world + side : world;
     }
 
     static int FreePort()

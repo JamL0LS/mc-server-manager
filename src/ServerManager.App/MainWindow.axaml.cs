@@ -541,7 +541,10 @@ public partial class MainWindow : Window
 
     async Task ChangeVersion(ServerViewModel s)
     {
-        if (await UpdateWindow.Show(this, s.Entry)) { Vm.Save(); s.Refresh(); ShowServer(); }
+        if (s.IsBusy) return;
+        s.BusyText = "Changing version..."; // a joining player must not wake it halfway through
+        try { if (await UpdateWindow.Show(this, s.Entry)) { Vm.Save(); s.Refresh(); ShowServer(); } }
+        finally { s.BusyText = ""; }
     }
 
     async Task Remove(ServerViewModel s)
@@ -561,7 +564,7 @@ public partial class MainWindow : Window
     {
         var running = Vm.Servers.Where(s => !s.IsStopped).ToList();
         if (_closingHandled) return;
-        if (Tray.Hide(running.Count > 0)) { e.Cancel = true; return; }
+        if (Tray.Hide(running.Count > 0 || Vm.Servers.Any(s => s.Asleep))) // a sleeping server needs the app to wake it { e.Cancel = true; return; }
         if (running.Count == 0) return;
         e.Cancel = true;
         var choice = await Dialogs.Choose(this, "Servers are still running",

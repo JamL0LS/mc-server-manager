@@ -324,6 +324,8 @@ static class WorldTools
                     "Items they dropped that are still on the ground stay there.", "Bring them back", "Cancel") != 0) return;
             if (Online()) { status.Text = $"{who} is in the game. They have to leave first, or the server writes over it."; return; }
             if (!vm.IsStopped && !vm.IsRunning) { status.Text = "Wait for the server to finish starting or stopping."; return; }
+            if (vm.IsBusy) { status.Text = "Wait for the current job to finish."; return; }
+            vm.BusyText = "Bringing items back..."; // also stops a joining player waking the server halfway
             try
             {
                 if (vm.IsStopped) Trim.CheckClosed(e); // started outside the app
@@ -335,6 +337,7 @@ static class WorldTools
                 status.Text = msg;
             }
             catch (Exception x) { status.Text = $"Failed: {x.Message}"; }
+            finally { vm.BusyText = ""; }
         }
 
         win = Win.Small($"{who}'s items", Page(

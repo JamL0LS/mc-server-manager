@@ -381,7 +381,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     public void TickSleep(int connections, DateTime now)
     {
         if (!Entry.SleepWhenEmpty || Entry.DoorName == "") return;
-        if (!_idle.Due(Ready && !IsBusy, Math.Max(connections, OnlinePlayers.Count), Entry.SleepMinutes, now) || _sleeping) return;
+        if (!_idle.Due(Ready && !IsBusy && PregenStop == null && Event == null, Math.Max(connections, OnlinePlayers.Count), Entry.SleepMinutes, now) || _sleeping) return;
         _sleeping = true;
         Log($"Nobody has been on for {Entry.SleepMinutes} minutes, so the server is going to sleep.");
         _ = Process.Stop();
