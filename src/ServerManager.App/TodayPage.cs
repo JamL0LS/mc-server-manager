@@ -88,6 +88,7 @@ class TodayPage : UserControl, IServerTab
 
         var lines = new List<object[]>();
         if (vm.CrashText != "") lines.Add([vm.CrashText + " The", new Link("logs", Biome.Console, "Logs"), "have the details."]);
+        if (vm.Waiting.FirstOrDefault() is { } asks) lines.Add([new Link(asks, Biome.Players, asks), "tried to join but isn't on the whitelist."]);
         if (on.Count > 0)
         {
             var parts = new List<object>();

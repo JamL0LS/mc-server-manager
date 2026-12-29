@@ -26,6 +26,9 @@ public static partial class LogParse
     public static string? Joined(string line) => JoinRx().Match(line) is { Success: true } m ? m.Groups[1].Value : null;
     public static string? Left(string line) => LeftRx().Match(line) is { Success: true } m ? m.Groups[1].Value : null;
 
+    /// <summary>Player name if the line says the whitelist kept someone out, else null.</summary>
+    public static string? Refused(string line) => RefusedRx().Match(line) is { Success: true } m ? m.Groups[1].Value : null;
+
     /// <summary>MSPT from /tick query's "Average time per tick: 3.2ms" line.</summary>
     public static double? Mspt(string line) =>
         MsptRx().Match(line) is { Success: true } m && double.TryParse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
@@ -35,10 +38,10 @@ public static partial class LogParse
         line.Contains("Average time per tick") || line.Contains("Target tick rate") || line.Contains("Percentiles:")
         || line.Contains("The game is running normally") || line.Contains("Game is running normally");
 
-    /// <summary>A console line without its time and thread, e.g. "[12:00:01] [Server thread/INFO]: Steve joined the game" to "Steve joined the game".</summary>
     /// <summary>The time a line starts with, like 12:00:01, or "".</summary>
     public static string Time(string line) => TimeRx().Match(line).Groups[1].Value;
 
+    /// <summary>A console line without its time and thread, e.g. "[12:00:01] [Server thread/INFO]: Steve joined the game" to "Steve joined the game".</summary>
     public static string Message(string line) => PrefixRx().Replace(line, "");
 
     public static bool IsCantKeepUp(string line) => line.Contains("Can't keep up!");
@@ -55,12 +58,14 @@ public static partial class LogParse
     }
 
     [GeneratedRegex(@"\b(ERROR|FATAL|SEVERE)\b|Exception\b|Crash")] private static partial Regex ErrorRx();
-    [GeneratedRegex(@"^(\[[^\]]*\] ?)+:? ?")] private static partial Regex PrefixRx();
+    [GeneratedRegex(@"^(\[[^\]]*\] ?)+:? ?(System chat: )?")] private static partial Regex PrefixRx();
     [GeneratedRegex(@"^\[[^\]]*?(\d\d:\d\d:\d\d)[^\]]*\]")] private static partial Regex TimeRx();
     [GeneratedRegex(@"\bWARN(ING)?\b")] private static partial Regex WarnRx();
-    [GeneratedRegex(@"\]: <[^>]+> ")] private static partial Regex ChatRx();
-    [GeneratedRegex(@"\]: (\w{2,16}) joined the game")] private static partial Regex JoinRx();
-    [GeneratedRegex(@"\]: (\w{2,16}) left the game")] private static partial Regex LeftRx();
+    [GeneratedRegex(@"\]: (\w+ chat: )?(\[Not Secure\] )?<[^>]+> ")] private static partial Regex ChatRx();
+    [GeneratedRegex(@"\]: (?:System chat: )?(\w{2,16}) joined the game")] private static partial Regex JoinRx();
+    [GeneratedRegex(@"\]: (?:System chat: )?(\w{2,16}) left the game")] private static partial Regex LeftRx();
+    // Before 1.20.2 the name sat inside "com.mojang.authlib.GameProfile@1a2b[id=...,name=Steve,...]".
+    [GeneratedRegex(@"\]: Disconnecting (?:\S*GameProfile\S*\bname=)?(\w{2,16})\b.*: You are not white-?listed on this server")] private static partial Regex RefusedRx();
     [GeneratedRegex(@"Average time per tick: ([\d.]+) ?ms")] private static partial Regex MsptRx();
 }
 

@@ -18,6 +18,11 @@ Version: 0.7.8 to 0.8.0. Test builds are published as 0.7.9 (`-p:Version=0.7.9`)
 - Settings missing from server.properties showed as off even when Minecraft's default is on (PvP, online mode, structures, the Nether).
 - Deleting a backup that is in use shows a message instead of an error window.
 
+## Fixed after Hosps tried test 2 (Minecraft 26.4.1)
+- Joins and leaves were missed: 26.4 writes "System chat: " in front of them.
+- The map didn't draw: 26.4 saves chunks with new names (`status`, block palettes as plain names). It is now centred on the spawn point.
+- New: someone the whitelist keeps out shows under "Wants to join" on Players, with Let in, and on Today.
+
 ## Stage 1: frame
 - Minecraftia font, page colours, own title bar, server menu, nine tabs, scenery, sounds, command bar, Today page.
 - Memory, Java, arguments and auto-restart moved to Settings; Discord to Connect; phone panel and app updates to Settings; restart, force stop, change version, open folder and remove to the menu under the server name.

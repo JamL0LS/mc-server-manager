@@ -56,17 +56,31 @@ public static class WorldMap
 {
     public record Result(uint[] Pixels, int Size, int Chunks, int MinX, int MinZ, int Regions = 0, string Skipped = "");
 
-    /// <summary>Renders blocks from -radius to +radius around 0,0 at one pixel per block (ARGB, unseen land transparent).</summary>
-    public static Result Render(string worldDir, int radius)
+    /// <summary>Where new players start, from level.dat; 0,0 if it can't be read.</summary>
+    public static (int X, int Z) Spawn(string worldDir)
+    {
+        try
+        {
+            using var s = new GZipStream(File.OpenRead(Path.Combine(worldDir, "level.dat")), CompressionMode.Decompress);
+            var data = (Dictionary<string, object>)Nbt.Read(new BufferedStream(s))["Data"];
+            if (data.GetValueOrDefault("spawn") is Dictionary<string, object> spawn && spawn.GetValueOrDefault("pos") is int[] { Length: 3 } pos) return (pos[0], pos[2]);
+            return (Convert.ToInt32(data["SpawnX"]), Convert.ToInt32(data["SpawnZ"]));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidCastException or KeyNotFoundException) { return (0, 0); }
+    }
+
+    /// <summary>Renders the blocks up to radius away from midX,midZ at one pixel per block (ARGB, unseen land transparent).</summary>
+    public static Result Render(string worldDir, int radius, int midX = 0, int midZ = 0)
     {
         var size = radius * 2;
         var px = new uint[size * size];
         int drawn = 0, regions = 0;
         var skipped = new Dictionary<string, int>();
         var regionDir = RegionDir(worldDir);
-        int r0 = Math.DivRem(-radius, 512, out _) - 1, r1 = (radius - 1) / 512;
-        for (int rx = r0; rx <= r1; rx++)
-            for (int rz = r0; rz <= r1; rz++)
+        // Whole chunks only, so the middle moves to a chunk's corner.
+        (midX, midZ) = (midX & ~15, midZ & ~15);
+        for (int rx = (midX - radius) >> 9; rx <= (midX + radius - 1) >> 9; rx++)
+            for (int rz = (midZ - radius) >> 9; rz <= (midZ + radius - 1) >> 9; rz++)
             {
                 var file = Path.Combine(regionDir, $"r.{rx}.{rz}.mca");
                 if (!File.Exists(file)) continue;
@@ -77,7 +91,7 @@ public static class WorldMap
                 for (int i = 0; i < 1024; i++)
                 {
                     int cx = rx * 32 + i % 32, cz = rz * 32 + i / 32;
-                    int bx = cx * 16 + radius, bz = cz * 16 + radius; // pixel of the chunk's corner
+                    int bx = cx * 16 - midX + radius, bz = cz * 16 - midZ + radius; // pixel of the chunk's corner
                     if (bx < 0 || bz < 0 || bx >= size || bz >= size) continue;
                     string? why;
                     try { why = DrawChunk(data, i, px, size, bx, bz); }
@@ -87,7 +101,7 @@ public static class WorldMap
                     else if (why != "") skipped[why] = skipped.GetValueOrDefault(why) + 1;
                 }
             }
-        return new Result(px, size, drawn, -radius, -radius, regions,
+        return new Result(px, size, drawn, midX - radius, midZ - radius, regions,
             string.Join(", ", skipped.OrderByDescending(k => k.Value).Take(3).Select(k => $"{k.Value} {k.Key}")));
     }
 
@@ -117,7 +131,8 @@ public static class WorldMap
         };
         var chunk = Nbt.Read(new BufferedStream(s));
         if (chunk.ContainsKey("Level")) return "from before 1.18";
-        if (chunk.TryGetValue("Status", out var st) && st is string status && status != "minecraft:full" && status != "full") return "";
+        // 26.4 renamed Status to status.
+        if ((chunk.GetValueOrDefault("status") ?? chunk.GetValueOrDefault("Status")) is string status && status != "minecraft:full" && status != "full") return "";
         var heightmaps = (Dictionary<string, object>)chunk["Heightmaps"];
         var hm = (long[])(heightmaps.GetValueOrDefault("MOTION_BLOCKING") ?? heightmaps["WORLD_SURFACE"]);
         int minY = chunk.TryGetValue("yPos", out var yp) ? Convert.ToInt32(yp) * 16 : -64;
@@ -139,7 +154,7 @@ public static class WorldMap
                     int bits = Math.Max(4, 32 - int.LeadingZeroCount(palette.Count - 1));
                     idx = (int)Packed((long[])bs["data"], bits, ((y & 15) * 16 + z) * 16 + x);
                 }
-                var name = (string)((Dictionary<string, object>)palette[idx])["Name"];
+                var name = BlockName(palette[idx]);
                 // Shade by the slope to the north so hills show.
                 int north = z > 0 ? heights[(z - 1) * 16 + x] : y;
                 double shade = y > north ? 1.12 : y < north ? 0.82 : 1.0;
@@ -147,6 +162,11 @@ public static class WorldMap
             }
         return null;
     }
+
+    /// <summary>A block in a palette. Since 26.3 it is its plain name, that name under "" in a mixed list, or a compound with id; before that a compound with Name.</summary>
+    static string BlockName(object entry) => entry is Dictionary<string, object> d
+        ? (string)(d.GetValueOrDefault("Name") ?? d.GetValueOrDefault("id") ?? d[""])
+        : (string)entry;
 
     /// <summary>Reads entry i from a long array packed with `bits` bits per entry (entries don't span longs, 1.16+).</summary>
     public static long Packed(long[] data, int bits, int i)

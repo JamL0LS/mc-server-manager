@@ -63,6 +63,8 @@ public partial class ServerViewModel : ObservableObject
     public ObservableCollection<double> MsptHistory { get; } = [];
     /// <summary>Names of players online now, from join/leave lines in the console.</summary>
     public ObservableCollection<string> OnlinePlayers { get; } = [];
+    /// <summary>Players the whitelist kept out since the app started, newest first.</summary>
+    public ObservableCollection<string> Waiting { get; } = [];
     [ObservableProperty] private string _tpsText = "";
     [ObservableProperty] private string _lagWarning = "";
     /// <summary>When the server last fell behind, and why it last crashed, for the Today page.</summary>
@@ -189,12 +191,18 @@ public partial class ServerViewModel : ObservableObject
             if (LogParse.Joined(line) is { } j)
             {
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
+                Waiting.Remove(j);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
             {
                 OnlinePlayers.Remove(l);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
+            }
+            else if (LogParse.Refused(line) is { } r)
+            {
+                if (!Waiting.Contains(r)) Waiting.Insert(0, r);
+                LastNote = $"{r} wants to join. Let them in on Players.";
             }
             var level = LogParse.Classify(line);
             toAdd.Add(new LogLine(line, level));

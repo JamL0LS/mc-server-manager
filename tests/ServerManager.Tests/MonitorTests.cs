@@ -17,6 +17,13 @@ public class MonitorTests : IDisposable
     public void ClassifiesLines(string line, LogLevel level) => Assert.Equal(level, LogParse.Classify(line));
 
     [Theory]
+    [InlineData("[02:48:36] [Server thread/INFO]: Disconnecting Hosps (/203.0.113.7:63104): You are not white-listed on this server!", "Hosps")]
+    [InlineData("[02:48:36] [Server thread/INFO]: Disconnecting com.mojang.authlib.GameProfile@5a[id=77e4,name=Steve,properties={},legacy=false] (/203.0.113.7:1): You are not white-listed on this server!", "Steve")]
+    [InlineData("[02:48:36] [Server thread/INFO]: Hosps (/203.0.113.7:63104) lost connection: You are not white-listed on this server!", null)] // said a second time
+    [InlineData("[02:48:36] [Server thread/INFO]: <Bob> Disconnecting Steve: You are not white-listed on this server!", null)]
+    public void ReadsWhitelistRefusal(string line, string? name) => Assert.Equal(name, LogParse.Refused(line));
+
+    [Theory]
     [InlineData("[12:00:01] [Server thread/INFO]: Done (3.2s)!", "12:00:01")]
     [InlineData("[29Dec2026 12:00:01.123] [Server thread/INFO] [minecraft/Server]: Done", "12:00:01")] // NeoForge
     [InlineData("\tat java.base/Thread.run(Thread.java:1583) [12:00:01]", "")]
@@ -27,6 +34,10 @@ public class MonitorTests : IDisposable
     {
         Assert.Equal("Steve", LogParse.Joined("[12:00:01] [Server thread/INFO]: Steve joined the game"));
         Assert.Equal("Alex_2", LogParse.Left("[12:00:01] [Server thread/INFO]: Alex_2 left the game"));
+        // 26.4 puts "System chat: " in front.
+        Assert.Equal("Hosps", LogParse.Joined("[02:49:32] [Server thread/INFO]: System chat: Hosps joined the game"));
+        Assert.Equal("Hosps", LogParse.Left("[02:51:00] [Server thread/INFO]: System chat: Hosps left the game"));
+        Assert.Equal("Hosps joined the game", LogParse.Message("[02:49:32] [Server thread/INFO]: System chat: Hosps joined the game"));
         Assert.Null(LogParse.Joined("[12:00:01] [Server thread/INFO]: <Steve> Bob joined the game"));
         Assert.Equal(3.25, LogParse.Mspt("[12:00:01] [Server thread/INFO]: Average time per tick: 3.25ms (Target: 50.0ms)"));
     }

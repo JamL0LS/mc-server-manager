@@ -1,5 +1,7 @@
 # Test report: stage 2
-`dotnet test`: 66 passed, 0 failed (3 new).
+`dotnet test`: 71 passed, 0 failed (8 new).
+
+The join, whitelist and map fixes were run against a copy of the log and world of a real 26.4.1 test server.
 
 Looked at in screenshots: the nine pages at 1280x800, 820x560 and 1920x1080 with a stand-in running server, all pages with a stopped one, the world map with made-up land, and the pop-up windows except the phone panel's setup window. The phone panel's web page was looked at in a browser, without servers in it.
 

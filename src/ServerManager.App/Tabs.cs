@@ -663,8 +663,8 @@ public class PlayersTab : UserControl, IServerTab, IPick
 
     void Watch(ServerViewModel? vm)
     {
-        if (_vm != null) _vm.OnlinePlayers.CollectionChanged -= OnOnlineChanged;
-        if (vm != null) vm.OnlinePlayers.CollectionChanged += OnOnlineChanged;
+        if (_vm != null) { _vm.OnlinePlayers.CollectionChanged -= OnOnlineChanged; _vm.Waiting.CollectionChanged -= OnOnlineChanged; }
+        if (vm != null) { vm.OnlinePlayers.CollectionChanged += OnOnlineChanged; vm.Waiting.CollectionChanged += OnOnlineChanged; }
     }
 
     void OnOnlineChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Show();
@@ -697,7 +697,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
         // Everyone on a list, and the last ones who joined (the server keeps those in usercache.json).
         var away = lists.Values.SelectMany(l => l).Concat(PlayerLists.Load(vm.Folder, "usercache.json").Take(30)).Select(p => p.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !online.Contains(n, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        _picked ??= online.FirstOrDefault() ?? away.FirstOrDefault();
+        _picked ??= vm.Waiting.FirstOrDefault() ?? online.FirstOrDefault() ?? away.FirstOrDefault();
 
         string Role(string n) => On(Banned, n) ? "Banned" : (On(Ops, n), On(White, n)) switch
             { (true, true) => "Operator, on the whitelist", (true, _) => "Operator", (_, true) => "On the whitelist", _ => online.Contains(n) ? "Playing now" : "Has been here" };
@@ -712,6 +712,25 @@ public class PlayersTab : UserControl, IServerTab, IPick
         }
         var props = PropertiesFile.Load(Path.Combine(vm.Folder, "server.properties"));
         _people.Children.Clear();
+        var asking = vm.Waiting.Where(n => !On(White, n)).ToList();
+        if (asking.Count > 0) _people.Children.Add(Look.Text("Wants to join", 16));
+        foreach (var n in asking)
+        {
+            var let = Ui.Btn("Let in", () => { }, true);
+            let.Click += async (_, _) =>
+            {
+                let.IsEnabled = false;
+                var err = await AddPlayer(White, "whitelist add", n);
+                if (_vm != vm) return;
+                Show();
+                _status.Text = err ?? $"{n} is on the whitelist and can join now.";
+            };
+            var no = Look.Small("x", $"Ignore {n}", () => vm.Waiting.Remove(n));
+            var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { let, Look.At(no, 1) } };
+            (let.HorizontalAlignment, let.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
+            _people.Children.Add(Look.Card(new StackPanel { Spacing = 10, Children = {
+                new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12, Children = { Face(n, 40), Look.At(Look.Two(n, "Not on the whitelist"), 1) } }, buttons } }, 12, 12));
+        }
         _people.Children.Add(Look.Text(vm.IsStopped ? "The server is stopped" : online.Count == 0 ? "Nobody is playing" : $"Playing, {online.Count} of {(props.LastOrDefault(p => p.Key == "max-players").Value is { Length: > 0 } max ? max : "20")}", 16));
         foreach (var n in online) _people.Children.Add(Person(n));
         var name = new TextBox { Watermark = "Player name", Height = 40 };

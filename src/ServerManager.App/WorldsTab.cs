@@ -232,7 +232,7 @@ public class WorldsTab : UserControl, IServerTab
             var at = i;
             var b = Ui.Btn($"{Radius[i] * 2:N0}", () => { _size = at; ShowMap(); }, i == _size);
             if (i != _size) b.Classes.Add("flat");
-            ToolTip.SetTip(b, $"Show {Radius[i] * 2:N0} blocks around 0, 0");
+            ToolTip.SetTip(b, $"Show {Radius[i] * 2:N0} blocks around the spawn point");
             _sizes.Children.Add(b);
         }
         var draw = Look.Small("undo", "Draw the map again", () => _ = Draw(fresh: true));
@@ -257,7 +257,7 @@ public class WorldsTab : UserControl, IServerTab
                 await Task.Delay(3000);
             }
             var world = Content_.WorldDir(vm.Entry);
-            var r = await Task.Run(() => WorldMap.Render(world, radius));
+            var (x, z, r) = await Task.Run(() => { var (sx, sz) = WorldMap.Spawn(world); return (sx, sz, WorldMap.Render(world, radius, sx, sz)); });
             if (r.Chunks == 0)
             {
                 _mapText.Text = r.Regions == 0 ? "The map shows here once the world has been saved. Minecraft does that every 5 minutes and when the server stops."
@@ -268,7 +268,7 @@ public class WorldsTab : UserControl, IServerTab
             using (var fb = bmp.Lock())
                 for (int y = 0; y < r.Size; y++)
                     System.Runtime.InteropServices.Marshal.Copy((int[])(object)r.Pixels, y * r.Size, fb.Address + y * fb.RowBytes, r.Size);
-            Maps[key] = (bmp, $"The Overworld around 0, 0 at {DateTime.Now:t}. North is up." + (r.Skipped != "" ? $" Skipped: {r.Skipped}." : ""));
+            Maps[key] = (bmp, $"The Overworld around spawn ({x}, {z}) at {DateTime.Now:t}. North is up." + (r.Skipped != "" ? $" Skipped: {r.Skipped}." : ""));
         }
         catch (Exception ex) { _mapText.Text = $"Couldn't draw the map: {ex.Message}"; return; }
         finally { _drawing = false; if (_sizes.Children.Count > 0) _sizes.Children[^1].IsEnabled = true; }
