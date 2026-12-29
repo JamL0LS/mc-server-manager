@@ -318,6 +318,7 @@ public partial class ServerViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsStopped))]
     async Task Start()
     {
+        if (IsBusy) { Log($"Not started yet. Wait for this to finish: {BusyText}"); return; } // a trim or restore is changing the files
         if (!Installers.EulaAccepted(Entry.Folder))
         {
             Log("The Minecraft EULA hasn't been accepted for this server. Tick \"I accept\" in the bar above to continue.");
@@ -393,8 +394,6 @@ public partial class ServerViewModel : ObservableObject
                 try { file = await Backup("scheduled"); }
                 finally { BusyText = ""; }
                 Log($"Backup saved: {Path.GetFileName(file)}");
-                // Keep the newest 10 scheduled backups so the disk doesn't fill up.
-                foreach (var old in Directory.GetFiles(Backups.Dir(Entry), "scheduled-*.zip").OrderByDescending(f => f).Skip(10)) File.Delete(old);
                 break;
         }
     }
@@ -404,7 +403,12 @@ public partial class ServerViewModel : ObservableObject
     {
         var running = Process.State == ServerState.Running;
         if (running) { Process.Send("save-off", echo: false); Process.Send("save-all flush", echo: false); await Task.Delay(TimeSpan.FromSeconds(5)); }
-        try { return await Backups.Create(Entry, label, pct: BusyProgress()); }
+        try
+        {
+            var file = await Backups.Create(Entry, label, pct: BusyProgress());
+            foreach (var old in Backups.Prune(Entry)) Log($"Removed old backup: {old}");
+            return file;
+        }
         finally { if (running) Process.Send("save-on", echo: false); }
     }
 

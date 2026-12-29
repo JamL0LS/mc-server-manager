@@ -18,6 +18,8 @@ public class ServerEntry
     public string ExtraJvmArgs { get; set; } = "";
     public bool Imported { get; set; }
     public List<ScheduledTask> Schedules { get; set; } = [];
+    /// <summary>How many of each kind of automatic backup to keep; 0 keeps them all.</summary>
+    public int KeepBackups { get; set; } = 10;
     /// <summary>Extra arguments for the server program itself (e.g. --safeMode), used on every start.</summary>
     public string ServerArgs { get; set; } = "";
     /// <summary>Arguments for the next start only (e.g. --forceUpgrade), cleared once the server starts.</summary>

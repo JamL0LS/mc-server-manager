@@ -84,6 +84,7 @@ public class WorldsTab : UserControl, IServerTab
         Tool("save", "Save as a zip", () => _ = Export(current), free && worlds.Count > 0);
         Tool("undo", "Reset the Nether", () => _ = Reset("DIM-1", "Nether"), stopped && Worlds.DimensionDirs(e, "DIM-1").Count > 0);
         Tool("undo", "Reset the End", () => _ = Reset("DIM1", "End"), stopped && Worlds.DimensionDirs(e, "DIM1").Count > 0);
+        Tool("folder", "Disk space", () => _ = DiskWindow.Show(Ui.Owner(this), vm, () => Load(vm)), true);
         if (!vm.IsStopped) _left.Children.Add(Ui.Muted("Stop the server to change worlds or bring back a backup."));
 
         // Backups
@@ -102,7 +103,7 @@ public class WorldsTab : UserControl, IServerTab
         if (backups.Count == 0) _right.Children.Add(Ui.Muted("No backups yet."));
         foreach (var b in backups.Take(30))
         {
-            var kind = b.Name.StartsWith("reset-") ? "Before a reset" : b.Name.StartsWith("scheduled") ? "Planned" : b.Name.StartsWith("manual") ? "Made by you" : "Made by the app";
+            var kind = b.Name.StartsWith("reset-") ? "Before a reset" : b.Name.StartsWith("before-trim") ? "Before a trim" : b.Name.StartsWith("scheduled") ? "Planned" : b.Name.StartsWith("manual") ? "Made by you" : "Made by the app";
             var text = Look.Two(b.LastWriteTime.Date == DateTime.Today ? $"Today, {b.LastWriteTime:t}" : $"{b.LastWriteTime:d MMM, t}", $"{kind}, {b.Length / 1048576.0:0} MB");
             ToolTip.SetTip(text, b.Name);
             var back = Btn("Use", () => _ = Restore(b), stopped && !b.Name.StartsWith("reset-"));
