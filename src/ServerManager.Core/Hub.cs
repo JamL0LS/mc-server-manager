@@ -125,8 +125,8 @@ public static partial class Hub
     // ---------------- what the hub's console says ----------------
 
     // A player's own chat is "<name> text", so these two forms can't be typed by hand.
-    [GeneratedRegex(@"\]: (?:\[Not Secure\] )?\[(\.?\w{2,16})\] mcsm:portal:([0-7])\s*$")] private static partial Regex PortalRx();
-    [GeneratedRegex(@"\]: (?:\[Not Secure\] )?<(\.?\w{2,16})> !hub\s*$")] private static partial Regex BackRx();
+    [GeneratedRegex(@"^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] )?\[(\.?\w{2,16})\] mcsm:portal:([0-7])\s*$")] private static partial Regex PortalRx();
+    [GeneratedRegex(@"^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] )?<(\.?\w{2,16})> !hub\s*$")] private static partial Regex BackRx();
 
     public static (string Player, int Spot)? Entered(string line) =>
         PortalRx().Match(line) is { Success: true } m ? (m.Groups[1].Value, int.Parse(m.Groups[2].Value)) : null;

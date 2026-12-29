@@ -84,6 +84,7 @@ public static class Worlds
     {
         var dirs = DimensionDirs(e, dim);
         if (dirs.Count == 0) return null;
+        Trim.CheckClosed(e);
         Directory.CreateDirectory(Backups.Dir(e));
         var label = dim == "DIM-1" ? "nether" : "end";
         var zipPath = Path.Combine(Backups.Dir(e), $"reset-{label}-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.zip");
@@ -111,6 +112,10 @@ public static class BackupRestore
     /// </summary>
     public static async Task Restore(ServerEntry e, string zipPath, IProgress<string>? status = null, IProgress<double>? pct = null)
     {
+        Trim.CheckClosed(e);
+        // A backup from before (or after) the one address was turned on must not move the server's port.
+        var door = e.DoorName == "" ? null : PropertiesFile.Load(Path.Combine(e.Folder, "server.properties"))
+            .Where(p => p.Key is "server-port" or "server-ip" or "accepts-transfers").GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value);
         await Backups.Create(e, "before-restore", status, pct);
         pct?.Report(0);
         status?.Report("Restoring...");
@@ -129,6 +134,7 @@ public static class BackupRestore
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 entry.ExtractToFile(path, true);
             }
+            if (door != null) PropertiesFile.Save(Path.Combine(e.Folder, "server.properties"), door);
         });
     }
 }

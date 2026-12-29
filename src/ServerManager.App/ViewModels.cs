@@ -51,6 +51,13 @@ public partial class MainViewModel : ObservableObject
         catch (System.Net.Sockets.SocketException) { DoorError = "Port 25565 is in use by another program, so nobody can join through your one address. Close it, and the app takes over by itself."; }
     }
 
+    public void ServePacks()
+    {
+        foreach (var s in Servers)
+            try { PackHost.Register(s.Entry, AppSettings.Current.PackPort); }
+            catch (Exception ex) when (ex is System.Net.Sockets.SocketException or IOException or UnauthorizedAccessException) { s.Log($"Couldn't hand out the resource pack: {ex.Message}"); }
+    }
+
     public void Save() => ServerRegistry.Save(Servers.Select(s => s.Entry));
 
     public void Add(ServerEntry e)
@@ -619,6 +626,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             case "Event" when running && PartyEvent.Find(t.Text) is { } party:
                 if (StartEvent(party, t.Minutes > 0 ? t.Minutes : party.Minutes, t.Spot) is { Length: > 0 } why) Log($"{party.Name} didn't start. {why}");
                 break;
+            case "Backup" when IsBusy: Log($"Scheduled backup skipped: {BusyText}"); break;
             case "Backup":
                 BusyText = "Scheduled backup...";
                 string file;
