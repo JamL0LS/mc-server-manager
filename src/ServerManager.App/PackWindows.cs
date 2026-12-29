@@ -31,26 +31,31 @@ class ProgressArea : StackPanel
         _log.CaretIndex = _log.Text.Length;
     });
 
-    public void Error(string msg) { Status.Text = msg; Status.Foreground = Brushes.Salmon; }
+    public void Error(string msg) { Status.Text = msg; Status.Paint(TextBlock.ForegroundProperty, "Bad"); }
     public void Reset() { Status.Foreground = null; Status.ClearValue(TextBlock.ForegroundProperty); }
 }
 
 static class Win
 {
-    public static Window Make(string title, int width, Control content) => new()
+    public static Window Make(string title, int width, Control content)
     {
-        Title = title, Width = width, Height = 640, MinHeight = 400,
-        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-        Content = new Border { Padding = new Thickness(20), Child = content },
-    };
+        var w = new Window
+        {
+            Title = title, Width = width, Height = 640, MinHeight = 400,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new Border { Padding = new Thickness(20), Child = content },
+        };
+        Biome.Current.Dress(w);
+        return w;
+    }
 
     public static string Downloads(long n) => n >= 1_000_000 ? $"{n / 1_000_000.0:0.#}M" : n >= 1000 ? $"{n / 1000.0:0.#}k" : n.ToString();
 
-    public static Border Card(Control child) => new()
+    public static Border Card(Control child) => new Border
     {
         Child = child, Padding = new Thickness(10, 8), CornerRadius = new CornerRadius(6),
-        Background = new SolidColorBrush(Color.Parse("#22FFFFFF")), Margin = new Thickness(0, 0, 0, 6),
-    };
+        Margin = new Thickness(0, 0, 0, 6),
+    }.Paint(Border.BackgroundProperty, "Card");
 }
 
 /// <summary>Search Modrinth for mods that fit this server and install them with their dependencies.</summary>
@@ -352,7 +357,7 @@ public class UpdateWindow
                 foreach (var c in checks)
                     checksPanel.Children.Add(Win.Card(new StackPanel { Children =
                     {
-                        new TextBlock { Text = (c.Works ? "✓ " : "✗ ") + c.Mod.Name, FontWeight = FontWeight.SemiBold, Foreground = c.Works ? null : Brushes.Salmon },
+                        new TextBlock { Text = (c.Works ? "✓ " : "✗ ") + c.Mod.Name }.Paint(TextBlock.ForegroundProperty, c.Works ? "Ink" : "Bad"),
                         new TextBlock { Text = c.Status, Opacity = 0.75, TextWrapping = TextWrapping.Wrap },
                     } }));
                 var broken = checks.Count(c => !c.Works);

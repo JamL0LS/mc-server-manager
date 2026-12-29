@@ -18,9 +18,15 @@ public interface IServerTab
 static class Ui
 {
     public static TextBlock Muted(string text) => new() { Text = text, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
-    static readonly IBrush Caramel = new SolidColorBrush(Color.Parse("#D9A26E"));
+    /// <summary>Colours a control with one of its page's own colours (see Biome.Dress), e.g. "Card".</summary>
+    public static T Paint<T>(this T c, AvaloniaProperty p, string color) where T : Control
+    {
+        c[!p] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(color);
+        return c;
+    }
+
     public static TextBlock Heading(string text) => new()
-    { Text = text, FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Caramel, Margin = new Thickness(0, 18, 0, 2) };
+    { Text = text, FontSize = 16, Margin = new Thickness(0, 18, 0, 2) };
 
     public static Button Btn(string text, Action onClick, bool accent = false)
     {
@@ -157,6 +163,7 @@ public class SettingsTab : UserControl, IServerTab
         _status.Text = vm.IsStopped ? "" : "Changes apply after you restart the server.";
         if (values.Count == 0)
             stack.Children.Add(Ui.Muted("This server hasn't made its settings file yet. Start it once to see every setting, or set these now and they'll be used on first start."));
+        RunSection(stack, vm);
         if (vm.Entry.Type == ServerType.Calcite) CalciteSection(stack, vm, values.Count == 0);
 
         foreach (var (group, fields) in Known)
@@ -173,7 +180,34 @@ public class SettingsTab : UserControl, IServerTab
             foreach (var k in others)
                 stack.Children.Add(FieldRow(new Field(k, k, "", IsBool: values[k] is "true" or "false"), values[k]));
         }
+        if (MainWindow.Open is { } w) stack.Children.Add(w.AppSection());
         Content = Ui.Scroll(this, stack);
+    }
+
+    /// <summary>How the app runs this server. These save as soon as they change.</summary>
+    static void RunSection(StackPanel stack, ServerViewModel vm)
+    {
+        stack.Children.Add(Ui.Heading("Running this server"));
+        static StackPanel Line(string label, params Control[] c) =>
+            Ui.Row([new TextBlock { Text = label, Width = 230, VerticalAlignment = VerticalAlignment.Center }, .. c]);
+        if (vm.UsesJava)
+        {
+            var memText = new TextBlock { Text = vm.MemoryText, VerticalAlignment = VerticalAlignment.Center };
+            var mem = new Slider { Minimum = 512, Maximum = ServerViewModel.MaxMemoryMb, TickFrequency = 512, IsSnapToTickEnabled = true, Value = vm.MemoryMb, Width = 320 };
+            mem.ValueChanged += (_, e) => { vm.MemoryMb = (int)e.NewValue; memText.Text = vm.MemoryText; };
+            var java = new ComboBox { ItemsSource = ServerViewModel.JavaVersions, SelectedItem = vm.JavaMajor, Width = 100 };
+            java.SelectionChanged += (_, _) => { if (java.SelectedItem is int v) vm.JavaMajor = v; };
+            var args = new TextBox { Text = vm.ExtraJvmArgs, Watermark = "Optional, e.g. -XX:+UseG1GC", Width = 420 };
+            args.TextChanged += (_, _) => vm.ExtraJvmArgs = args.Text ?? "";
+            var hint = Ui.Muted(vm.JavaHint);
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            stack.Children.Add(Line("Memory (RAM)", mem, memText));
+            stack.Children.Add(Line("Java version", java, hint));
+            stack.Children.Add(Line("Extra Java arguments", args));
+        }
+        var restart = new CheckBox { Content = "Restart automatically if the server crashes", IsChecked = vm.AutoRestart };
+        restart.IsCheckedChanged += (_, _) => vm.AutoRestart = restart.IsChecked == true;
+        stack.Children.Add(restart);
     }
 
     /// <summary>Everything Calcite's docs list beyond vanilla: eula.txt opt-ins, its startup options and its server window.</summary>
@@ -239,12 +273,12 @@ public class SettingsTab : UserControl, IServerTab
         world.LostFocus += (_, _) => SaveArgs();
         universe.LostFocus += (_, _) => SaveArgs();
 
-        stack.Children.Add(new TextBlock { Text = "Every start", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+        stack.Children.Add(new TextBlock { Text = "Every start", Margin = new Thickness(0, 6, 0, 0) });
         stack.Children.Add(safe);
         stack.Children.Add(demo);
         stack.Children.Add(Ui.Row(new TextBlock { Text = "World folder to load", Width = 160, VerticalAlignment = VerticalAlignment.Center }, world));
         stack.Children.Add(Ui.Row(new TextBlock { Text = "Folder the worlds are in", Width = 160, VerticalAlignment = VerticalAlignment.Center }, universe));
-        stack.Children.Add(new TextBlock { Text = "Next start only", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+        stack.Children.Add(new TextBlock { Text = "Next start only", Margin = new Thickness(0, 6, 0, 0) });
         stack.Children.Add(Ui.Muted("These run once, then switch themselves off. Back up first (Automation tab or Open folder)."));
         stack.Children.Add(upgrade);
         stack.Children.Add(cache);
@@ -314,7 +348,7 @@ public class SettingsTab : UserControl, IServerTab
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*") };
         var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         label.Children.Add(new TextBlock { Text = f.Label, TextWrapping = TextWrapping.Wrap });
-        if (f.Help != "") label.Children.Add(new TextBlock { Text = f.Help, FontSize = 11, Opacity = 0.6, TextWrapping = TextWrapping.Wrap });
+        if (f.Help != "") label.Children.Add(new TextBlock { Text = f.Help, FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap });
         grid.Children.Add(label);
         Grid.SetColumn(editor, 1);
         editor.HorizontalAlignment = HorizontalAlignment.Left;
@@ -391,8 +425,8 @@ public class ContentTab : UserControl, IServerTab
         cb.IsCheckedChanged += (_, _) => Act(() => Content_.SetEnabled(_dir, item, cb.IsChecked == true));
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
         {
-            new TextBlock { Text = item.Display, FontWeight = FontWeight.SemiBold, Opacity = item.Enabled ? 1 : 0.5 },
-            new TextBlock { Text = item.FileName, FontSize = 11, Opacity = 0.55 },
+            new TextBlock { Text = item.Display, Opacity = item.Enabled ? 1 : 0.5 },
+            new TextBlock { Text = item.FileName, FontSize = 12, Opacity = 0.55 },
         } };
         var remove = Ui.Btn("Remove", () => _ = RemoveItem(item));
         remove.HorizontalAlignment = HorizontalAlignment.Right;
@@ -400,7 +434,7 @@ public class ContentTab : UserControl, IServerTab
         row.Children.Add(cb);
         Grid.SetColumn(text, 1); row.Children.Add(text);
         Grid.SetColumn(remove, 2); row.Children.Add(remove);
-        return new Border { Child = row, Padding = new Thickness(8, 4), Margin = new Thickness(0, 0, 0, 2), CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(Color.Parse("#22FFFFFF")) };
+        return new Border { Child = row, Padding = new Thickness(8, 4), Margin = new Thickness(0, 0, 0, 2), CornerRadius = new CornerRadius(4) }.Paint(Border.BackgroundProperty, "Card");
     }
 
     void Act(Action a)
@@ -689,7 +723,7 @@ public class LogsTab : UserControl, IServerTab
     }
 }
 
-/// <summary>Scheduled tasks and the Discord webhook.</summary>
+/// <summary>Scheduled tasks.</summary>
 public class AutomationTab : UserControl, IServerTab
 {
     ServerViewModel? _vm;
@@ -739,24 +773,6 @@ public class AutomationTab : UserControl, IServerTab
             e.Schedules.Add(t); _save(); Load(vm);
         }, true)));
         stack.Children.Add(err);
-
-        stack.Children.Add(Ui.Heading("Discord"));
-        stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
-        var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
-        var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
-        var status = Ui.Muted("");
-        status.VerticalAlignment = VerticalAlignment.Center;
-        stack.Children.Add(hook);
-        stack.Children.Add(joins);
-        stack.Children.Add(Ui.Row(
-            Ui.Btn("Save", () =>
-            {
-                var url = hook.Text?.Trim() ?? "";
-                if (url != "" && !url.StartsWith("https://")) { status.Text = "That doesn't look like a webhook link."; return; }
-                e.DiscordWebhook = url; e.DiscordJoins = joins.IsChecked == true; _save(); status.Text = "Saved.";
-            }, true),
-            Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
-            status));
         Content = Ui.Scroll(this, stack);
     }
 }

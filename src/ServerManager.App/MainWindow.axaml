@@ -3,201 +3,89 @@
         xmlns:local="using:ServerManager.App"
         x:Class="ServerManager.App.MainWindow"
         x:DataType="local:MainViewModel"
-        Title="MC Server Manager" Icon="/Assets/app.ico" Width="1150" Height="720" MinWidth="820" MinHeight="500">
-  <Window.Styles>
-    <Style Selector="ListBox.servers ListBoxItem">
-      <Setter Property="Padding" Value="8" />
-      <Setter Property="Margin" Value="0,0,0,4" />
-      <Setter Property="CornerRadius" Value="8" />
-    </Style>
-    <Style Selector="Button.side">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="10,7" />
-    </Style>
-    <Style Selector="Button.icon">
-      <Setter Property="Padding" Value="12,6" />
-      <Setter Property="FontSize" Value="15" />
-    </Style>
-    <Style Selector="TabControl#Tabs TabItem">
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="MinHeight" Value="34" />
-      <Setter Property="Padding" Value="10,0" />
-    </Style>
-  </Window.Styles>
-  <Grid ColumnDefinitions="250,*">
-    <!-- Server list -->
-    <Border Grid.Column="0" Background="#22170F" BorderBrush="#3E2C21" BorderThickness="0,0,1,0" Padding="12">
-      <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,2,0,14">
-          <StackPanel Orientation="Horizontal" Spacing="10" Margin="2,0,0,8">
-            <Image Source="/Assets/app.ico" Width="30" Height="30" />
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="Server Manager" FontSize="17" FontWeight="Bold" />
-              <TextBlock Text="Minecraft" FontSize="11" Foreground="#C08552" FontWeight="SemiBold" LetterSpacing="1.5" />
-            </StackPanel>
+        Title="MC Server Manager" Icon="/Assets/app.ico" Width="1280" Height="800" MinWidth="820" MinHeight="560"
+        ExtendClientAreaToDecorationsHint="True" ExtendClientAreaChromeHints="NoChrome" ExtendClientAreaTitleBarHeightHint="34">
+  <Panel x:Name="Root" Margin="{Binding $parent[Window].OffScreenMargin}">
+    <Grid RowDefinitions="34,60,*,128">
+      <!-- Window bar -->
+      <Border x:Name="TitleBar" Background="Transparent">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" IsHitTestVisible="False">
+            <Image Source="/Assets/app.ico" Width="16" Height="16" />
+            <TextBlock x:Name="TitleText" Text="Server Manager" VerticalAlignment="Center" />
           </StackPanel>
-          <Button Content="＋  New server" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent" Padding="10,8" Click="NewServer_Click" />
-          <Grid ColumnDefinitions="*,6,*">
-            <Button Content="Modpack" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Modpack_Click" ToolTip.Tip="Install a modpack as a new server" />
-            <Button Grid.Column="2" Content="Import" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="Import_Click" ToolTip.Tip="Import a server folder you already have" />
-          </Grid>
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Spacing="2" Margin="0,10,0,0">
-          <Border Height="1" Background="#3E2C21" Margin="0,0,0,6" />
-          <Button Classes="side" Content="📱  Phone panel" Click="PhonePanel_Click" />
-          <Button Classes="side" x:Name="UpdateButton" Content="⟳  Check for updates" Click="Update_Click" />
-          <TextBlock x:Name="UpdateStatus" Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="False" Margin="10,0" />
-        </StackPanel>
-        <TextBlock DockPanel.Dock="Top" Text="YOUR SERVERS" FontSize="11" FontWeight="SemiBold" LetterSpacing="1.2" Opacity="0.55" Margin="4,0,0,6" />
-        <ListBox Classes="servers" ItemsSource="{Binding Servers}" SelectedItem="{Binding Selected}" Background="Transparent">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="local:ServerViewModel">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <Panel Width="36" Height="36" Margin="0,0,10,0">
-                  <Border CornerRadius="8" Background="{Binding TypeBrush}" IsVisible="{Binding !HasIcon}">
-                    <TextBlock Text="{Binding TypeLetter}" FontWeight="Bold" FontSize="16" Foreground="#22170F" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                  <Border CornerRadius="8" ClipToBounds="True" IsVisible="{Binding HasIcon}">
-                    <Image Source="{Binding Icon}" RenderOptions.BitmapInterpolationMode="None" />
-                  </Border>
-                </Panel>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding Summary}" Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-                <Ellipse Grid.Column="2" Width="9" Height="9" Fill="{Binding StatusBrush}" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip.Tip="{Binding StatusText}" />
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-      </DockPanel>
-    </Border>
-
-    <!-- Empty state -->
-    <StackPanel Grid.Column="1" IsVisible="{Binding !HasSelection}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
-      <Image Source="/Assets/app.ico" Width="72" Height="72" Opacity="0.9" />
-      <TextBlock Classes="h1" Text="No servers yet" HorizontalAlignment="Center" />
-      <TextBlock Classes="muted" Text="Create a new server or import a folder you already have." HorizontalAlignment="Center" />
-      <Button Content="＋  New server" Classes="accent" HorizontalAlignment="Center" Padding="16,8" Click="NewServer_Click" />
-    </StackPanel>
-
-    <!-- Selected server -->
-    <Panel Grid.Column="1" IsVisible="{Binding HasSelection}">
-    <DockPanel Margin="20,16,20,12" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel">
-      <Border DockPanel.Dock="Top" CornerRadius="12" Padding="16,14" Margin="0,0,0,12">
-        <Border.Background>
-          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#4A3326" Offset="0" />
-            <GradientStop Color="#33241A" Offset="1" />
-          </LinearGradientBrush>
-        </Border.Background>
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <Panel Width="52" Height="52" Margin="0,0,14,0" VerticalAlignment="Center">
-            <Border CornerRadius="10" Background="{Binding TypeBrush}" IsVisible="{Binding !HasIcon}">
-              <TextBlock Text="{Binding TypeLetter}" FontWeight="Bold" FontSize="24" Foreground="#22170F" HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <Border CornerRadius="10" ClipToBounds="True" IsVisible="{Binding HasIcon}">
-              <Image Source="{Binding Icon}" RenderOptions.BitmapInterpolationMode="None" />
-            </Border>
-          </Panel>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
-            <TextBlock Classes="h1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Border Background="{Binding StatusBg}" CornerRadius="10" Padding="8,2">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" VerticalAlignment="Center" />
-                  <TextBlock Text="{Binding StatusText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-                </StackPanel>
-              </Border>
-              <TextBlock Classes="muted" Text="{Binding Summary}" FontSize="13" VerticalAlignment="Center" />
-              <TextBlock Classes="muted" Text="{Binding UsageText}" FontSize="13" VerticalAlignment="Center" Margin="6,0,0,0" />
-              <TextBlock Text="{Binding BusyText}" Foreground="#D9A26E" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,0,0,0" />
-              <ProgressBar Value="{Binding BusyPercent}" IsVisible="{Binding IsBusy}" Width="140" MinWidth="80" Height="6" VerticalAlignment="Center" ShowProgressText="False" />
-            </StackPanel>
-          </StackPanel>
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="accent icon" Content="▶  Start" Command="{Binding StartCommand}" />
-            <Button Classes="icon" Content="■  Stop" Command="{Binding StopCommand}" />
-            <Button Classes="icon" Content="⟳" Command="{Binding RestartCommand}" ToolTip.Tip="Restart" />
-            <Button Classes="icon" Content="⋯" ToolTip.Tip="More">
-              <Button.Flyout>
-                <MenuFlyout Placement="BottomEdgeAlignedRight">
-                  <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
-                  <MenuItem Header="Change Minecraft version..." Click="ChangeVersion_Click" IsEnabled="{Binding IsStopped}" IsVisible="{Binding CanChangeVersion}" />
-                  <MenuItem Header="Force stop (no save)" Command="{Binding KillCommand}" />
-                  <Separator />
-                  <MenuItem Header="Remove server..." Click="Remove_Click" />
-                </MenuFlyout>
-              </Button.Flyout>
-            </Button>
-          </StackPanel>
+          <StackPanel x:Name="WindowButtons" Grid.Column="1" Orientation="Horizontal" />
         </Grid>
       </Border>
 
-      <Border DockPanel.Dock="Top" IsVisible="{Binding EulaNeeded}" Background="#33FFA500" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <TextBlock VerticalAlignment="Center" Text="This server needs the Minecraft EULA accepted before it can start." />
-          <HyperlinkButton Content="Read the EULA" NavigateUri="https://aka.ms/MinecraftEULA" />
-          <Button Content="I accept, start the server" Classes="accent" Command="{Binding AcceptEulaCommand}" />
+      <!-- Server, pages, sound, start and stop -->
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="20,0">
+        <Button x:Name="ServerButton" Classes="flat ownsound" Padding="0" AutomationProperties.Name="Your servers">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Panel Width="36" Height="36">
+              <Border CornerRadius="8" Background="{Binding Selected.TypeBrush, FallbackValue=#8C7462}" IsVisible="{Binding !Selected.HasIcon, FallbackValue=True}">
+                <TextBlock Text="{Binding Selected.TypeLetter, FallbackValue=+}" FontSize="16" Foreground="#22170F" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <Border CornerRadius="8" ClipToBounds="True" IsVisible="{Binding Selected.HasIcon, FallbackValue=False}">
+                <Image Source="{Binding Selected.Icon}" RenderOptions.BitmapInterpolationMode="None" />
+              </Border>
+            </Panel>
+            <StackPanel VerticalAlignment="Center" Width="140">
+              <TextBlock Text="{Binding Selected.Name, FallbackValue='Your servers'}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Selected.PlayingText, FallbackValue='None yet'}" Opacity="0.78" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </StackPanel>
+        </Button>
+        <Panel x:Name="Nav" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Height="40">
+          <StackPanel x:Name="Tabs" Orientation="Horizontal" Spacing="2" />
+          <Border x:Name="Lit" IsHitTestVisible="False"><StackPanel x:Name="LitTabs" Orientation="Horizontal" Spacing="2" /></Border>
+        </Panel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button x:Name="SoundButton" Classes="flat ownsound" Width="40" Height="40" Padding="0" HorizontalContentAlignment="Center" AutomationProperties.Name="Sounds" ToolTip.Tip="Sounds" />
+          <Button x:Name="PowerButton" Classes="flat ownsound" Height="40" MinWidth="84" Padding="16,0" BorderThickness="2" CornerRadius="8" HorizontalContentAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Path x:Name="PowerIcon" Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" />
+              <TextBlock x:Name="PowerText" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </StackPanel>
-      </Border>
+      </Grid>
 
-      <Border DockPanel.Dock="Top" IsVisible="{Binding PortConflict, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Background="#33FFA500" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <TextBlock VerticalAlignment="Center" Text="{Binding PortConflict}" />
-          <Button Content="{Binding FixPortLabel}" Classes="accent" Command="{Binding FixPortCommand}" />
+      <!-- Pages -->
+      <Border x:Name="Ground" Grid.Row="2" Grid.RowSpan="2" />
+      <Grid Grid.Row="2" RowDefinitions="Auto,*" ClipToBounds="True">
+        <StackPanel Margin="24,14,24,0" Spacing="8" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel" TextElement.Foreground="#2B1A00">
+          <Border IsVisible="{Binding EulaNeeded, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8">
+            <WrapPanel>
+              <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Minecraft's EULA has to be accepted before this server can start." />
+              <HyperlinkButton Content="Read the EULA" NavigateUri="https://aka.ms/MinecraftEULA" Foreground="#2B1A00" Margin="0,0,12,0" />
+              <Button Content="I accept, start the server" Background="#2B1A00" Foreground="#FFFFFF" Command="{Binding AcceptEulaCommand}" />
+            </WrapPanel>
+          </Border>
+          <Border IsVisible="{Binding PortConflict, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8">
+            <WrapPanel>
+              <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="{Binding PortConflict}" />
+              <Button Content="{Binding FixPortLabel}" Background="#2B1A00" Foreground="#FFFFFF" Command="{Binding FixPortCommand}" />
+            </WrapPanel>
+          </Border>
         </StackPanel>
+        <Panel x:Name="Pages" Grid.Row="1" Margin="24,14,24,26" />
+      </Grid>
+
+      <!-- The land, with the command bar standing on it -->
+      <local:Scenery x:Name="Land" Grid.Row="3" />
+      <Border x:Name="CommandBar" Grid.Row="3" VerticalAlignment="Bottom" Margin="24,0,24,16" Height="48" CornerRadius="10" Padding="16,0,6,0">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <TextBlock Text="&gt;_" VerticalAlignment="Center" />
+          <TextBox x:Name="CommandBox" Grid.Column="1" Text="{Binding Selected.CommandText}" Watermark="Type a command, like say hello" Margin="6,0"
+                   Background="Transparent" BorderThickness="0" AutomationProperties.Name="Command" KeyDown="Command_KeyDown" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" Margin="0,0,12,0">
+            <TextBlock x:Name="NoteText" MaxWidth="420" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            <ProgressBar Value="{Binding Selected.BusyPercent, FallbackValue=0}" IsVisible="{Binding Selected.IsBusy, FallbackValue=False}" Width="120" MinWidth="80" Height="8" VerticalAlignment="Center" />
+          </StackPanel>
+          <Button x:Name="SendButton" Grid.Column="3" Classes="flat ownsound" Content="Send" Height="36" VerticalContentAlignment="Center" Padding="14,0" BorderThickness="1" Click="Send_Click" />
+        </Grid>
       </Border>
-
-      <TabControl x:Name="Tabs" SelectionChanged="Tabs_SelectionChanged" Padding="0,8,0,0">
-        <TabItem Header="Console">
-          <DockPanel>
-            <Expander DockPanel.Dock="Top" Header="Run settings" Margin="0,0,0,10" HorizontalAlignment="Stretch">
-              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" Margin="4">
-                <TextBlock Grid.Row="0" Text="Memory (RAM)" VerticalAlignment="Center" Margin="0,0,16,0" IsVisible="{Binding UsesJava}" />
-                <Slider Grid.Row="0" Grid.Column="1" Minimum="512" Maximum="{x:Static local:ServerViewModel.MaxMemorySlider}"
-                        Value="{Binding MemoryMb}" TickFrequency="512" IsSnapToTickEnabled="True" IsVisible="{Binding UsesJava}" />
-                <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding MemoryText}" Width="70" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding UsesJava}" />
-                <TextBlock Grid.Row="1" Text="Extra Java arguments" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
-                <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Text="{Binding ExtraJvmArgs}"
-                         Watermark="Optional, e.g. -XX:+UseG1GC" IsVisible="{Binding UsesJava}" />
-                <TextBlock Grid.Row="2" Text="Java version" VerticalAlignment="Center" Margin="0,8,16,0" IsVisible="{Binding UsesJava}" />
-                <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="10" Margin="0,8,0,0" IsVisible="{Binding UsesJava}">
-                  <ComboBox ItemsSource="{x:Static local:ServerViewModel.JavaVersions}" SelectedItem="{Binding JavaMajor}" Width="100" />
-                  <TextBlock Text="{Binding JavaHint}" Classes="muted" VerticalAlignment="Center" />
-                </StackPanel>
-                <CheckBox Grid.Row="3" Grid.ColumnSpan="3" Margin="0,8,0,0" IsChecked="{Binding AutoRestart}"
-                          Content="Restart automatically if the server crashes" />
-              </Grid>
-            </Expander>
-
-            <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
-              <TextBox Text="{Binding CommandText}" Watermark="Type a command (e.g. say hello, op Steve) and press Enter" KeyDown="Command_KeyDown" />
-              <Button Grid.Column="1" Content="Send" Margin="6,0,0,0" Command="{Binding SendCommand}" />
-              <Button Grid.Column="2" Content="Clear" Margin="6,0,0,0" Command="{Binding ClearConsoleCommand}" />
-            </Grid>
-
-            <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,240,*" Margin="0,0,0,8">
-              <TextBlock Text="{Binding TpsText}" VerticalAlignment="Center" Margin="0,0,10,0" MinWidth="10" />
-              <local:Sparkline Grid.Column="1" x:Name="Spark" Height="36" IsVisible="{Binding IsActive}" />
-              <TextBlock Grid.Column="2" Text="{Binding LagWarning}" Foreground="#F0B35A" TextWrapping="Wrap" VerticalAlignment="Center" Margin="10,0,0,0" />
-            </Grid>
-            <local:LogView x:Name="ConsoleLog" />
-          </DockPanel>
-        </TabItem>
-        <TabItem Header="Players"><local:PlayersTab x:Name="PlayersTab" /></TabItem>
-        <TabItem Header="Settings"><local:SettingsTab x:Name="SettingsTab" /></TabItem>
-        <TabItem x:Name="ModsItem" Header="Mods" IsVisible="{Binding HasMods}"><local:ContentTab x:Name="ModsTab" IsModsTab="True" /></TabItem>
-        <TabItem Header="Datapacks"><local:ContentTab x:Name="DatapacksTab" /></TabItem>
-        <TabItem Header="Configs" IsVisible="{Binding HasMods}"><local:ConfigTab x:Name="ConfigTab" /></TabItem>
-        <TabItem Header="Worlds"><local:WorldsTab /></TabItem>
-        <TabItem Header="Share"><local:ShareTab /></TabItem>
-        <TabItem Header="Automation"><local:AutomationTab /></TabItem>
-        <TabItem Header="Logs"><local:LogsTab /></TabItem>
-      </TabControl>
-    </DockPanel>
-    </Panel>
-  </Grid>
+    </Grid>
+  </Panel>
 </Window>

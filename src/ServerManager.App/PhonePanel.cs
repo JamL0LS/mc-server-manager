@@ -221,7 +221,7 @@ public static class PhonePanelWindow
         var port = new Avalonia.Controls.NumericUpDown { Value = s.Port, Minimum = 1024, Maximum = 65535, FormatString = "0", Width = 160 };
         var pw = new Avalonia.Controls.TextBox { PasswordChar = '•', Watermark = s.HasPassword ? "(leave blank to keep the current password)" : "Choose a password", Width = 320 };
         var status = Ui.Muted("");
-        var address = new Avalonia.Controls.SelectableTextBlock { FontSize = 22, FontWeight = Avalonia.Media.FontWeight.SemiBold };
+        var address = new Avalonia.Controls.SelectableTextBlock { FontSize = 24 };
 
         void ShowState()
         {

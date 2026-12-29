@@ -41,6 +41,29 @@ public static class AppPaths
     public static string RegistryFile => Path.Combine(DataDir, "servers.json");
 }
 
+/// <summary>Choices for the app itself (not for one server), kept in settings.json.</summary>
+public class AppSettings
+{
+    /// <summary>0 off, 1 quiet, 2 normal, 3 loud.</summary>
+    public int Volume { get; set; } = 2;
+
+    static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
+    static AppSettings? _current;
+    public static AppSettings Current => _current ??= Load();
+
+    public static AppSettings Load()
+    {
+        try { return File.Exists(FilePath) ? JsonSerializer.Deserialize(File.ReadAllText(FilePath), RegistryJson.Default.AppSettings) ?? new() : new(); }
+        catch (Exception e) when (e is JsonException or IOException) { return new(); } // only preferences: fall back to the defaults
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(AppPaths.DataDir);
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, RegistryJson.Default.AppSettings));
+    }
+}
+
 public static class ServerRegistry
 {
     public static List<ServerEntry> Load()
@@ -68,4 +91,5 @@ public static class ServerRegistry
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(List<ServerEntry>))]
 [JsonSerializable(typeof(PanelSettings))]
+[JsonSerializable(typeof(AppSettings))]
 internal partial class RegistryJson : JsonSerializerContext;

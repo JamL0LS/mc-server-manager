@@ -16,6 +16,7 @@ public partial class ImportWindow : Window
     {
         _vm = vm;
         InitializeComponent();
+        Biome.Current.Dress(this);
         TypeBox.ItemsSource = new[] { "Vanilla", "Fabric", "NeoForge", "Calcite", "Other (custom jar, e.g. Paper)" };
     }
 

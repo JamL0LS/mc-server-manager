@@ -13,7 +13,7 @@ namespace ServerManager.App;
 /// <summary>Colour-coded log list with a search box and level filter. Works on a live or a fixed set of lines.</summary>
 public class LogView : UserControl
 {
-    static readonly IBrush Info = Brush("#E9DCC9"), Warn = Brush("#F0B35A"), Error = Brush("#FF7B6B"), Chat = Brush("#9BD39B"), Mgr = Brush("#D9A26E");
+    static readonly IBrush Info = Brush("#D3ECEA"), Warn = Brush("#E8C45A"), Error = Brush("#FF8579"), Chat = Brush("#3FD8C6"), Mgr = Brush("#7FB8F0");
     static IBrush Brush(string c) => new SolidColorBrush(Color.Parse(c));
 
     readonly ObservableCollection<LogLine> _shown = [];
@@ -29,11 +29,10 @@ public class LogView : UserControl
         {
             ItemsSource = _shown,
             SelectionMode = SelectionMode.Multiple,
-            Background = Brush("#1C130E"),
+            Background = Brush("#07171D"),
             ItemTemplate = new FuncDataTemplate<LogLine>((l, _) => new TextBlock
             {
                 Text = l?.Text, TextWrapping = TextWrapping.Wrap, FontSize = 12,
-                FontFamily = new FontFamily("Cascadia Mono, Consolas, DejaVu Sans Mono, monospace"),
                 Foreground = l?.Level switch { LogLevel.Warn => Warn, LogLevel.Error => Error, LogLevel.Chat => Chat, LogLevel.Manager => Mgr, _ => Info },
             }),
         };
@@ -138,11 +137,11 @@ public class Sparkline : Control
     public override void Render(DrawingContext ctx)
     {
         var w = Bounds.Width; var h = Bounds.Height;
-        ctx.FillRectangle(new SolidColorBrush(Color.Parse("#1C130E")), new Rect(0, 0, w, h), 4);
+        ctx.FillRectangle(new SolidColorBrush(Color.Parse("#4A1518")), new Rect(0, 0, w, h), 4);
         var vals = _values?.ToList() ?? [];
         var max = Math.Max(60, vals.DefaultIfEmpty(0).Max() * 1.1);
         double Y(double v) => h - 2 - (v / max) * (h - 4);
-        ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#66FF7B6B")), 1, DashStyle.Dash), new Point(0, Y(50)), new Point(w, Y(50)));
+        ctx.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#99FFE3CF")), 1, DashStyle.Dash), new Point(0, Y(50)), new Point(w, Y(50)));
         if (vals.Count < 2) return;
         var geo = new StreamGeometry();
         using (var g = geo.Open())
@@ -153,7 +152,7 @@ public class Sparkline : Control
                 if (i == 0) g.BeginFigure(p, false); else g.LineTo(p);
             }
         }
-        var color = vals[^1] > 50 ? "#FF7B6B" : "#C08552";
+        var color = vals[^1] > 50 ? "#FFD04A" : "#2FB7A3";
         ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Color.Parse(color)), 2), geo);
     }
 }

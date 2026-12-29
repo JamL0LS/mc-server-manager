@@ -86,7 +86,7 @@ public class WorldsTab : UserControl, IServerTab
     async Task Run(string doing, Func<Task<string>> work)
     {
         var vm = _vm!;
-        vm.BusyText = "⏳ " + doing;
+        vm.BusyText = doing;
         vm.Log(doing);
         _status.Text = doing;
         IsEnabled = false;
@@ -143,7 +143,7 @@ public class WorldsTab : UserControl, IServerTab
         {
             var vm = _vm!;
             if (!vm.IsStopped) return "Stop the server first."; // the tab may have loaded before the server started
-            await BackupRestore.Restore(vm.Entry, b.FullName, new Progress<string>(s => { _status.Text = s; vm.BusyText = "⏳ " + s; }), vm.BusyProgress());
+            await BackupRestore.Restore(vm.Entry, b.FullName, new Progress<string>(s => { _status.Text = s; vm.BusyText = s; }), vm.BusyProgress());
             return $"Restored {b.Name}.";
         });
     }

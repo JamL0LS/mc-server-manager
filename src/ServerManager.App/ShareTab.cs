@@ -49,12 +49,7 @@ public class ShareTab : UserControl, IServerTab
         var inviteStatus = Ui.Muted("");
         stack.Children.Add(Ui.Row(Ui.Btn("Copy invite", async () =>
         {
-            var motd = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).FirstOrDefault(kv => kv.Key == "motd").Value ?? "";
-            var plainMotd = string.Concat(Motd.Parse(motd).Select(p => p.Text));
-            var text = $"Join my Minecraft server{(plainMotd == "" ? "" : $" \"{plainMotd}\"")}!\n" +
-                       $"Address: {(Shared() is { } host ? Addr(host, port) : "(ask me)")}\n" +
-                       $"Version: {e.Type} {e.McVersion}" + (e.Type is ServerType.Fabric or ServerType.NeoForge ? " (you need the same mods)" : "");
-            await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(text);
+            await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(Invite(e, Shared()));
             inviteStatus.Text = "Copied. Paste it to your friends.";
         }, true), inviteStatus));
 
@@ -72,8 +67,19 @@ public class ShareTab : UserControl, IServerTab
         // Appearance
         stack.Children.Add(Ui.Heading("How it looks in the server list"));
         stack.Children.Add(Appearance(e));
+        DiscordSection(stack, vm);
 
         Content = Ui.Scroll(this, stack);
+    }
+
+    /// <summary>The message to send to friends.</summary>
+    public static string Invite(ServerEntry e, string? host)
+    {
+        var motd = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).FirstOrDefault(kv => kv.Key == "motd").Value ?? "";
+        var plainMotd = string.Concat(Motd.Parse(motd).Select(p => p.Text));
+        return $"Join my Minecraft server{(plainMotd == "" ? "" : $" \"{plainMotd}\"")}!\n" +
+               $"Address: {(host != null ? Addr(host, Ports.ServerPort(e)) : "(ask me)")}\n" +
+               $"Version: {e.Type} {e.McVersion}" + (e.Type is ServerType.Fabric or ServerType.NeoForge ? " (you need the same mods)" : "");
     }
 
     string? Shared() => _vm!.Entry.Domain != "" ? _vm.Entry.Domain : _publicIp;
@@ -196,7 +202,7 @@ public class ShareTab : UserControl, IServerTab
             _vm!.Refresh(); // sidebar and header show the icon too
         }
         LoadIcon();
-        var motdView = new TextBlock { FontFamily = new FontFamily("Consolas, Courier New, monospace"), TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
+        var motdView = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 460 };
         var preview = new Border
         {
             Background = new SolidColorBrush(Color.Parse("#1A1A1A")), Padding = new Thickness(8), CornerRadius = new CornerRadius(4),
@@ -276,5 +282,27 @@ public class ShareTab : UserControl, IServerTab
             status));
         panel.Children.Add(Ui.Muted("Square pictures look best; they're shrunk to 64×64."));
         return panel;
+    }
+
+    static void DiscordSection(StackPanel stack, ServerViewModel vm)
+    {
+        var e = vm.Entry;
+        stack.Children.Add(Ui.Heading("Discord"));
+        stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
+        var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
+        var status = Ui.Muted("");
+        status.VerticalAlignment = VerticalAlignment.Center;
+        stack.Children.Add(hook);
+        stack.Children.Add(joins);
+        stack.Children.Add(Ui.Row(
+            Ui.Btn("Save", () =>
+            {
+                var url = hook.Text?.Trim() ?? "";
+                if (url != "" && !url.StartsWith("https://")) { status.Text = "That doesn't look like a webhook link."; return; }
+                e.DiscordWebhook = url; e.DiscordJoins = joins.IsChecked == true; vm.SaveEntry(); status.Text = "Saved.";
+            }, true),
+            Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
+            status));
     }
 }

@@ -50,7 +50,7 @@
       <TextBox x:Name="LogBox" Classes="console" Height="120" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" IsVisible="False" />
     </StackPanel>
 
-    <TextBlock x:Name="ErrorText" Foreground="#FF6B6B" TextWrapping="Wrap" IsVisible="False" />
+    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource Bad}" TextWrapping="Wrap" IsVisible="False" />
 
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" />

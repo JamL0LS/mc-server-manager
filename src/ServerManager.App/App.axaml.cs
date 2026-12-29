@@ -24,6 +24,10 @@ public partial class App : Application
                 _ = Dialogs.Message(w, "Something went wrong",
                     $"{e.Exception.Message}\n\nThe app kept running. Details were saved to errors.log in %LOCALAPPDATA%\\MCServerManager.");
         };
+        Sounds.Attach();
+        // At its small size the pixel font only stays readable with smooth edges.
+        Avalonia.Controls.Control.LoadedEvent.AddClassHandler<Avalonia.Controls.TopLevel>((t, _) =>
+            Avalonia.Media.RenderOptions.SetTextRenderingMode(t, Avalonia.Media.TextRenderingMode.Antialias));
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow { DataContext = new MainViewModel() };
         base.OnFrameworkInitializationCompleted();

@@ -35,6 +35,9 @@ public static partial class LogParse
         line.Contains("Average time per tick") || line.Contains("Target tick rate") || line.Contains("Percentiles:")
         || line.Contains("The game is running normally") || line.Contains("Game is running normally");
 
+    /// <summary>A console line without its time and thread, e.g. "[12:00:01] [Server thread/INFO]: Steve joined the game" to "Steve joined the game".</summary>
+    public static string Message(string line) => PrefixRx().Replace(line, "");
+
     public static bool IsCantKeepUp(string line) => line.Contains("Can't keep up!");
 
     /// <summary>Reads a log file, including old .log.gz ones.</summary>
@@ -49,6 +52,7 @@ public static partial class LogParse
     }
 
     [GeneratedRegex(@"\b(ERROR|FATAL|SEVERE)\b|Exception\b|Crash")] private static partial Regex ErrorRx();
+    [GeneratedRegex(@"^(\[[^\]]*\] ?)+:? ?")] private static partial Regex PrefixRx();
     [GeneratedRegex(@"\bWARN(ING)?\b")] private static partial Regex WarnRx();
     [GeneratedRegex(@"\]: <[^>]+> ")] private static partial Regex ChatRx();
     [GeneratedRegex(@"\]: (\w{2,16}) joined the game")] private static partial Regex JoinRx();

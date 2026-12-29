@@ -15,6 +15,7 @@ public partial class NewServerWindow : Window
     public NewServerWindow()
     {
         InitializeComponent();
+        Biome.Current.Dress(this);
         TypeBox.ItemsSource = new[] { "Vanilla", "Fabric (mods)", "NeoForge (mods)", "Calcite (vanilla, no Java needed)" };
         NameBox.TextChanged += (_, _) => UpdateFolder();
         TypeBox.SelectedIndex = 0;

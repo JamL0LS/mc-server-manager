@@ -41,6 +41,23 @@ public class MonitorTests : IDisposable
     }
 
     [Fact]
+    public void NextRunIsTheComingSlot()
+    {
+        var now = new DateTime(2026, 1, 1, 15, 0, 0);
+        Assert.Equal(new DateTime(2026, 1, 2, 4, 0, 0), new ScheduledTask { Daily = true, Time = "04:00" }.NextRun(now));
+        Assert.Equal(new DateTime(2026, 1, 1, 16, 30, 0), new ScheduledTask { Daily = true, Time = "16:30" }.NextRun(now));
+        Assert.Equal(now.AddMinutes(20), new ScheduledTask { Daily = false, EveryMinutes = 30, LastRun = now.AddMinutes(-10) }.NextRun(now));
+        Assert.Null(new ScheduledTask { Daily = true, Time = "soon" }.NextRun(now));
+        Assert.Null(new ScheduledTask { Daily = true, Time = "04:00", Enabled = false }.NextRun(now));
+    }
+
+    [Theory]
+    [InlineData("[12:00:01] [Server thread/INFO]: Steve joined the game", "Steve joined the game")]
+    [InlineData("[12:00:01] [Server thread/INFO] [mod/]: hi [there]: ok", "hi [there]: ok")]
+    [InlineData("no prefix", "no prefix")]
+    public void MessageDropsThePrefix(string line, string message) => Assert.Equal(message, LogParse.Message(line));
+
+    [Fact]
     public void IntervalTask()
     {
         var t = new ScheduledTask { Daily = false, EveryMinutes = 30 };
