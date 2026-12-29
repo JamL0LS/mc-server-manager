@@ -1,5 +1,9 @@
-# Changes: new design, stages 1 to 3 of 4 (frame, pages, textures)
+# Changes: new design, all 4 stages
 Version: 0.7.8 to 0.8.0. Test builds are published as 0.7.9 (`-p:Version=0.7.9`), so the app still offers the real 0.8.0 later.
+
+## Stage 4: finish
+- Matched to the design side by side: pale cards and purple button on Mods, headline breaks and bigger buttons on Today, less empty space above every page, flat dropdowns in Settings, icons in the search boxes, an arrow at the server menu, a real grass block on Connect.
+- Today: a "Let ... in" button when someone the whitelist keeps out tries to join.
 
 ## Stage 3: textures
 - `Core/GameAssets.cs`: finds the newest installed Minecraft (1.21 or later; Prism, the normal launcher, Modrinth, CurseForge, or a picked folder) and reads its pictures and models straight from the .jar. Nothing of Mojang's is in the repo or the .exe.
@@ -44,4 +48,4 @@ Version: 0.7.8 to 0.8.0. Test builds are published as 0.7.9 (`-p:Version=0.7.9`)
 - Hub world: the server menu, Today, Connect and creating a server may change once its design is ready.
 - Banners and a few other items the game draws in code show their name instead of a picture.
 - Pictures come from the newest installed Minecraft, not from the server's version.
-- Stage 4: side by side comparison and release.
+- Parts of the design for features the app doesn't have yet (command buttons, web map, Bedrock, gaming mode, sleep when empty, inventory restore, event blocks) come with those features.

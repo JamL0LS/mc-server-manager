@@ -57,8 +57,8 @@ public class ShareTab : UserControl, IServerTab
 
         // This PC
         var icon = new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(16), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Center }.Paint(Border.BackgroundProperty, "Ink");
-        var picture = new Image { Source = vm.Icon ?? AppIcon, Margin = new Thickness(vm.HasIcon ? 0 : 12) };
-        RenderOptions.SetBitmapInterpolationMode(picture, BitmapInterpolationMode.None);
+        var picture = new Image { Source = vm.Icon ?? Game.Icon("grass_block") ?? AppIcon, Margin = new Thickness(vm.HasIcon ? 0 : Game.Blocks != null ? 6 : 12) };
+        RenderOptions.SetBitmapInterpolationMode(picture, !vm.HasIcon && Game.Blocks != null ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
         icon.Child = picture;
         Ui.Detach(_address);
         if (_address.Parent is Grid old) old.Children.Remove(_address);
@@ -72,7 +72,7 @@ public class ShareTab : UserControl, IServerTab
         var card = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(20), Child = new StackPanel { Spacing = 12, Children =
         {
             icon,
-            new StackPanel { Spacing = 2, Children = { new TextBlock { Text = "This PC", FontSize = 24, TextAlignment = TextAlignment.Center }, new TextBlock { Text = $"Port {port}", TextAlignment = TextAlignment.Center } } },
+            new StackPanel { Spacing = 2, Children = { new TextBlock { Text = "This PC", FontSize = 20, TextAlignment = TextAlignment.Center }, new TextBlock { Text = $"Port {port}", TextAlignment = TextAlignment.Center } } },
             box, invite, change, _dns,
         } } }.Paint(Border.BackgroundProperty, "Bg");
         _middle.Children.Clear();

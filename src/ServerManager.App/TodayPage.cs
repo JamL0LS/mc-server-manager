@@ -13,7 +13,7 @@ class TodayPage : UserControl, IServerTab
 {
     record Link(string Text, int Page, string? View = null);
 
-    readonly StackPanel _stack = new() { Spacing = 16, Margin = new Thickness(56, 20, 24, 16) };
+    readonly StackPanel _stack = new() { Spacing = 10, Margin = new Thickness(56, 14, 24, 16) };
     ServerViewModel? _vm;
     string _shown = "";
 
@@ -43,7 +43,7 @@ class TodayPage : UserControl, IServerTab
         if (key == _shown) return; // nothing new to say, so nothing moves
         _shown = key;
         _stack.Children.Clear();
-        _stack.Children.Add(new TextBlock { Text = title, FontSize = 32, TextWrapping = TextWrapping.Wrap, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left });
+        _stack.Children.Add(new TextBlock { Text = title.Replace(", and ", ",\nand "), FontSize = 32, LineHeight = 40, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Left });
         foreach (var l in lines) _stack.Children.Add(Sentence(l));
 
         var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -57,6 +57,8 @@ class TodayPage : UserControl, IServerTab
             buttons.Children.Add(b);
         }
         if (vm.IsStopped) Add("Start the server", () => _ = MainWindow.Open!.Power(), true);
+        if (vm.IsRunning && vm.Waiting.FirstOrDefault() is { } asks)
+            Add($"Let {asks} in", () => { vm.Process.Send($"whitelist add {asks}"); vm.Waiting.Remove(asks); vm.LastNote = $"{asks} can join now."; Refresh(); }, true);
         Add("Copy invite", async () =>
         {
             var host = vm.Entry.Domain;
@@ -126,7 +128,7 @@ class TodayPage : UserControl, IServerTab
             var tight = i + 1 < parts.Length && parts[i + 1] is "," or ".";
             if (parts[i] is Link k)
             {
-                var b = new Button { Content = k.Text, Classes = { "link", "ownsound" }, Margin = new Thickness(0, 0, tight ? 0 : 8, 6),
+                var b = new Button { Content = k.Text, Classes = { "link", "ownsound" }, Margin = new Thickness(0, 0, tight ? 0 : 6, 4),
                     BorderBrush = new ImmutableSolidColorBrush(Color.Parse(Biome.All[k.Page].Tile.Split(' ')[k.Page == Biome.Mods ? 1 : 0])) };
                 b.Click += (_, _) => MainWindow.Open!.Go(k.Page, k.View);
                 p.Children.Add(b);
@@ -134,7 +136,7 @@ class TodayPage : UserControl, IServerTab
             }
             var words = ((string)parts[i]).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             foreach (var w in words)
-                p.Children.Add(new TextBlock { Text = w, FontSize = 16, Margin = new Thickness(0, 2, 8, 6) });
+                p.Children.Add(new TextBlock { Text = w, FontSize = 16, Margin = new Thickness(0, 2, 6, 4) });
         }
         return p;
     }

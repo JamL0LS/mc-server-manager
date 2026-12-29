@@ -154,7 +154,7 @@ public class SettingsTab : UserControl, IServerTab, IPick
         ["level-name"] = "folder", ["level-seed"] = "map", ["level-type"] = "map", ["allow-nether"] = "globe", ["view-distance"] = "globe", ["simulation-distance"] = "clock",
     };
 
-    readonly TextBox _find = new() { Watermark = "Find a setting", Width = 300, Height = 40 };
+    readonly TextBox _find = Look.Find("Find a setting", 300);
     readonly TextBlock _status = Ui.Muted("");
     readonly Panel _banner = new();
     readonly StackPanel _left = new() { Spacing = 8 }, _right = new() { Spacing = 8 };
@@ -458,7 +458,7 @@ public class SettingsTab : UserControl, IServerTab, IPick
 public class ContentTab : UserControl, IServerTab
 {
     public bool IsModsTab { get; set; }
-    readonly TextBox _find = new() { Width = 220, Height = 40 };
+    readonly TextBox _find = Look.Find("", 220);
     readonly TextBlock _title = Look.Title(""), _sub = Ui.Muted("");
     readonly Button _browse, _choose;
     // Rows are made from a template, so only the ones on screen get built (big mod lists stay fast).
@@ -495,9 +495,9 @@ public class ContentTab : UserControl, IServerTab
         var strip = new Panel { Margin = new Thickness(0, 8, 14, 0), Children = { new Border { CornerRadius = new CornerRadius(8), Opacity = .8 }.Paint(Border.BackgroundProperty, "Bg"), outline, drop } };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(strip, Dock.Bottom);
-        Content = new DockPanel { Children = { top, strip, new ScrollViewer { Content = _list } } };
+        Content = new DockPanel { Children = { top, strip, Look.Scope(Biome.Day, new ScrollViewer { Content = _list }) } };
         Background = Brushes.Transparent; // so a file can be dropped on the empty parts too
-        SizeChanged += (_, e) => { _find.Width = e.NewSize.Width < 760 ? 150 : 220; if (_narrow == (_narrow = e.NewSize.Width < 760)) return; Fill(); };
+        SizeChanged += (_, e) => { _find.Width = e.NewSize.Width < 760 ? 180 : 220; if (_narrow == (_narrow = e.NewSize.Width < 760)) return; Fill(); };
 
         Avalonia.Input.DragDrop.SetAllowDrop(this, true);
         AddHandler(Avalonia.Input.DragDrop.DropEvent, (_, e) =>

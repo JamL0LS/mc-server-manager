@@ -1,3 +1,10 @@
+# Test report: stage 4 (v0.8.0)
+`dotnet test`: 78 passed, 0 failed.
+
+Every page was compared with the design in screenshots, at 1280x800 and the smallest size (820x560), and without Minecraft at 1280x800. The release build (trimmed and precompiled, as the Release workflow makes it) was started on Linux with an existing server list: the list opened unchanged and the game's textures showed without touching a setting. No Mojang file is in the repo.
+
+Hosps tried test 3 and test 4 on the PC: both work.
+
 # Test report: stage 3
 `dotnet test`: 78 passed, 0 failed (7 new: modded models and items, moving textures, old and new inventories, skin addresses, mod icons, finding the game).
 

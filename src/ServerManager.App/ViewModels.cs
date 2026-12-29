@@ -264,7 +264,7 @@ public partial class ServerViewModel : ObservableObject
 
     /// <summary>The line under the server's name.</summary>
     public string PlayingText => Process.State != ServerState.Running ? StatusText
-        : OnlinePlayers.Count == 0 ? "Running, nobody on" : $"{OnlinePlayers.Count} playing";
+        : OnlinePlayers.Count == 0 ? "Nobody playing" : $"{OnlinePlayers.Count} playing";
 
     public IBrush StatusBg => new SolidColorBrush(((ISolidColorBrush)StatusBrush).Color, 0.18);
 

@@ -35,7 +35,8 @@
     </Style>
     <Style Selector="Button.round">
       <Setter Property="CornerRadius" Value="22" />
-      <Setter Property="Padding" Value="22,14" />
+      <Setter Property="Padding" Value="24,14" />
+      <Setter Property="FontSize" Value="16" />
     </Style>
     <!-- Buttons in the card colour, for on the page itself or on a panel in the page's strong colour. -->
     <Style Selector="Button.card /template/ ContentPresenter#PART_ContentPresenter, Button.card:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.card:pressed /template/ ContentPresenter#PART_ContentPresenter">
@@ -78,6 +79,10 @@
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="12,7,0,7" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="local|SettingsTab ComboBox">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Bg}" />
     </Style>
   </Application.Styles>
 </Application>

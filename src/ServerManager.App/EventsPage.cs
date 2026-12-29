@@ -37,7 +37,7 @@ public class EventsPage : UserControl, IServerTab
         if (vm.Entry.Schedules.Count == 0)
             _lines.Children.Add(new StackPanel { Spacing = 6, Children = { Look.Title("Nothing is planned"), Look.Text("Add a backup, restart, message or command on the right.") } });
         foreach (var t in vm.Entry.Schedules.ToList()) _lines.Children.Add(Line(vm, t, now));
-        if (vm.Entry.Schedules.Count > 0) _lines.Children.Add(Look.Text("Players get a warning a minute before a restart. The newest 10 planned backups are kept. The app has to be open for all of this."));
+        if (vm.Entry.Schedules.Count > 0) _lines.Children.Add(Look.Card(Look.Text("Players get a warning a minute before a restart. The newest 10 planned backups are kept. The app has to be open for all of this."), 10, 0));
 
         _today.Children.Clear();
         _today.Children.Add(Look.Text("Later today", 16));

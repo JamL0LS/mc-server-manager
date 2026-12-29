@@ -116,6 +116,8 @@ static class Look
         return b;
     }
 
+    public static TextBox Find(string hint, double width) => new() { Watermark = hint, Width = width, Height = 40, InnerLeftContent = new Border { Child = Icon("search", 16), Margin = new Thickness(12, 0, 0, 0) } };
+
     /// <summary>A small coloured label.</summary>
     public static Border Chip(string text, string color, string ink) =>
         new Border { Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = text }.Paint(TextBlock.ForegroundProperty, ink) }.Paint(Border.BackgroundProperty, color);

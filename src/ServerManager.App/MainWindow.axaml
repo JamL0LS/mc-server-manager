@@ -30,10 +30,11 @@
                 <Image Source="{Binding Selected.Icon}" RenderOptions.BitmapInterpolationMode="None" />
               </Border>
             </Panel>
-            <StackPanel VerticalAlignment="Center" Width="140">
+            <StackPanel VerticalAlignment="Center" Width="122">
               <TextBlock Text="{Binding Selected.Name, FallbackValue='Your servers'}" TextTrimming="CharacterEllipsis" />
               <TextBlock Text="{Binding Selected.PlayingText, FallbackValue='None yet'}" Opacity="0.78" TextTrimming="CharacterEllipsis" />
             </StackPanel>
+            <Path x:Name="ServerArrow" Data="M0,0 L5,5 L10,0" StrokeThickness="1.8" Stroke="{Binding $parent[Button].Foreground}" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
         <Panel x:Name="Nav" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Height="40">
@@ -56,15 +57,15 @@
       <local:Backdrop x:Name="Sky" Grid.Row="2" Grid.RowSpan="2" />
       <local:Land3D x:Name="Blocks" Grid.Row="2" Grid.RowSpan="2" />
       <Grid Grid.Row="2" Grid.RowSpan="2" RowDefinitions="Auto,*" ClipToBounds="True">
-        <StackPanel Margin="24,14,24,0" Spacing="8" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel" TextElement.Foreground="#2B1A00">
-          <Border IsVisible="{Binding EulaNeeded, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8">
+        <StackPanel Margin="24,0" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel" TextElement.Foreground="#2B1A00">
+          <Border IsVisible="{Binding EulaNeeded, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8" Margin="0,14,0,0">
             <WrapPanel>
               <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Minecraft's EULA has to be accepted before this server can start." />
               <HyperlinkButton Content="Read the EULA" NavigateUri="https://aka.ms/MinecraftEULA" Foreground="#2B1A00" Margin="0,0,12,0" />
               <Button Content="I accept, start the server" Background="#2B1A00" Foreground="#FFFFFF" Command="{Binding AcceptEulaCommand}" />
             </WrapPanel>
           </Border>
-          <Border IsVisible="{Binding PortConflict, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8">
+          <Border IsVisible="{Binding PortConflict, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8" Margin="0,14,0,0">
             <WrapPanel>
               <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="{Binding PortConflict}" />
               <Button Content="{Binding FixPortLabel}" Background="#2B1A00" Foreground="#FFFFFF" Command="{Binding FixPortCommand}" />

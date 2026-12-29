@@ -93,7 +93,9 @@ record Biome(string Label, bool Dark, string Bg, string Bar, string BarInk, stri
             new Sprite(Mesa, "a#C25E2A b#E9B36E c#A8401C", 6, 112), new Sprite(Cactus, "a#4E7A35", 48, 84, 146)),
     ];
 
-    static readonly Biome Day = All[Mods], Night = Day with { Dark = true, Bg = "#1D1428", Ink = "#F3EDFF", Mut = "#D9CFEA", Card = "#2C1F3D", Acc = "#EDEFC0", AccInk = "#17111F", Line = "#4B3A63" };
+    /// <summary>The End by day. Its pale cards stay on the dark page too.</summary>
+    public static readonly Biome Day = All[Mods];
+    static readonly Biome Night = Day with { Dark = true, Bg = "#1D1428", Ink = "#F3EDFF", Mut = "#D9CFEA", Card = "#2C1F3D", Acc = "#6A3A8C", AccInk = "#FFFFFF", Line = "#4B3A63" };
 
     /// <summary>With the End's dark sky behind it, the Mods page needs light words.</summary>
     public static void Fit() => All[Mods] = Game.Scenic ? Night : Day;
