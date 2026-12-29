@@ -68,6 +68,12 @@ public class AppSettings
     /// <summary>Set once the user turns on the 3D map, which needs them to accept Mojang's EULA.</summary>
     public bool Map3dAccepted { get; set; }
 
+    /// <summary>One-click commands on the Console page, the same for every server.</summary>
+    public List<CommandButton> CommandButtons { get; set; } =
+    [
+        new("Make it day", "time set 1000"), new("Clear weather", "weather clear"), new("Save now", "save-all"), new("Who's on", "list"),
+    ];
+
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
     public static AppSettings Current => _current ??= Load();
@@ -84,6 +90,8 @@ public class AppSettings
         File.WriteAllText(FilePath, JsonSerializer.Serialize(this, RegistryJson.Default.AppSettings));
     }
 }
+
+public record CommandButton(string Name, string Command);
 
 public static class ServerRegistry
 {
