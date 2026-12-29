@@ -12,6 +12,8 @@ concurrency:
 jobs:
   nightly:
     runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.ver.outputs.v }}
     env:
       AVALONIA_TELEMETRY_OPTOUT: 1
     steps:
@@ -34,3 +36,9 @@ jobs:
           gh release delete nightly --cleanup-tag --yes || true
           gh release create nightly publish/MCServerManager.exe --prerelease --target "$GITHUB_SHA" \
             --title "v${{ steps.ver.outputs.v }}" --notes-file notes.md
+  msi:
+    needs: nightly
+    uses: ./.github/workflows/msi.yml
+    with:
+      tag: nightly
+      version: ${{ needs.nightly.outputs.v }}

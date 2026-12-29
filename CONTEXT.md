@@ -17,4 +17,5 @@ A result name that is taken gets -v2, then -v3. Always read the newest one.
 - `src/ServerManager.App/`: the Avalonia UI, and the version number in `ServerManager.App.csproj`
 - `tests/ServerManager.Tests/`: tests for Core
 - `.github/workflows/release.yml`: builds and publishes the .exe
+- `installer/`, `.github/workflows/msi.yml`: the .msi installer, added to every release and nightly
 - `.github/workflows/nightly.yml`: a push to `nightly` publishes a test build for people who turn nightly builds on

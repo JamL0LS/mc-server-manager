@@ -1,0 +1,42 @@
+<!-- Installs for one user, without admin rights, so the app can still update its own .exe.
+     Settings (%LOCALAPPDATA%\MCServerManager) and server folders are not part of it, so they are never touched.
+     Build: wix build installer/MCServerManager.wxs -arch x64 -d Version=1.2.3 -d Exe=publish/MCServerManager.exe -o MCServerManager.msi -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Never change UpgradeCode: it is how a newer .msi finds and replaces an older install. -->
+  <Package Name="MC Server Manager" Manufacturer="JamL0LS" Version="$(var.Version)"
+           UpgradeCode="bd31f5c4-285e-49df-97b3-fa6fab1283cf" Scope="perUser">
+    <!-- Nightlies share the three-part version, so the same version has to replace itself. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="app.ico" SourceFile="src/ServerManager.App/Assets/app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="MCServerManager" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main">
+      <Component Directory="INSTALLFOLDER" Guid="6f0c2a51-9d3e-4b8a-a0d4-1c7e5b2f8e90">
+        <!-- A per-user install needs a registry value as the key, not the file. -->
+        <RegistryValue Root="HKCU" Key="Software\MCServerManager" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="Exe" Name="MCServerManager.exe" Source="$(var.Exe)" />
+        <!-- Left behind by the app's own updates. -->
+        <RemoveFile Id="Old" Name="MCServerManager.exe.old" On="uninstall" />
+        <RemoveFile Id="New" Name="MCServerManager.exe.new" On="uninstall" />
+        <RemoveFolder Id="RemoveInstall" On="uninstall" />
+        <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall" />
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="MC Server Manager"
+                  Target="[INSTALLFOLDER]MCServerManager.exe" WorkingDirectory="INSTALLFOLDER" />
+      </Component>
+    </Feature>
+
+    <!-- The installer has no pages, so open the app to show it worked. Not on a silent install. -->
+    <CustomAction Id="Launch" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]MCServerManager.exe&quot;" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="Launch" After="InstallFinalize" Condition="NOT Installed AND UILevel &gt; 2" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

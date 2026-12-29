@@ -1,0 +1,60 @@
+# Builds the .msi, installs and removes it once, and adds it to a release when a tag is given.
+# Release and Nightly call it; on a pull request that touches the installer it only checks it.
+name: Installer
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+  pull_request:
+    paths: ['installer/**', '.github/workflows/msi.yml']
+jobs:
+  msi:
+    runs-on: windows-latest
+    env:
+      AVALONIA_TELEMETRY_OPTOUT: 1
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the .exe and .msi
+        run: |
+          if (-not $env:VERSION) { $env:VERSION = ([xml](Get-Content src/ServerManager.App/ServerManager.App.csproj)).Project.PropertyGroup[0].Version }
+          dotnet publish src/ServerManager.App -c Release -r win-x64 -o publish -p:PublishReadyToRun=true -p:Version=$env:VERSION
+          if ($LASTEXITCODE) { exit 1 }
+          # 5.x: later versions make you accept a fee agreement before they will build.
+          dotnet tool install --global wix --version 5.0.2
+          # An .msi only compares three parts.
+          $three = ($env:VERSION -split '\.')[0..2] -join '.'
+          wix build installer/MCServerManager.wxs -arch x64 -d Version=$three -d Exe=publish/MCServerManager.exe -o MCServerManager.msi
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install and remove it
+        run: |
+          function Msi($what) {
+            $p = Start-Process msiexec -Wait -PassThru -ArgumentList $what, "$pwd\MCServerManager.msi", '/qn', '/l*v', "$pwd\msi.log"
+            if ($p.ExitCode) { Get-Content msi.log -Tail 60; throw "msiexec $what failed: $($p.ExitCode)" }
+          }
+          $exe = "$env:LOCALAPPDATA\Programs\MCServerManager\MCServerManager.exe"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\MC Server Manager.lnk"
+          $settings = "$env:LOCALAPPDATA\MCServerManager\keep.txt"
+          New-Item -Force $settings | Out-Null
+          Msi /i
+          if (-not (Test-Path $exe)) { throw 'the .exe was not installed' }
+          if (-not (Test-Path $link)) { throw 'no Start menu shortcut' }
+          New-Item "$exe.old" | Out-Null
+          Msi /x
+          if (Test-Path (Split-Path $exe)) { throw 'uninstall left the program folder' }
+          if (Test-Path $link) { throw 'uninstall left the shortcut' }
+          if (-not (Test-Path $settings)) { throw 'uninstall removed the settings' }
+      - name: Add it to the release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload $env:TAG MCServerManager.msi --clobber
