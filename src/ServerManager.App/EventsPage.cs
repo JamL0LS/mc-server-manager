@@ -67,7 +67,7 @@ public class EventsPage : UserControl, IServerTab
         var minutes = new TextBox { Text = p.Minutes.ToString(), Width = 90 };
         var spot = new TextBox { Watermark = "Your player name, or x y z", Width = 260, IsVisible = p.Spot != Spot.None };
         box.Children.Add(Look.Text(p.About));
-        if (p.Spot != Spot.None) box.Children.Add(Ui.Muted($"Stand where the {(p.Spot == Spot.Finish ? "finish" : "spot")} should be and type your name. The place is taken when the 30 second countdown ends, and you can't win it yourself. Typing x y z instead lets you play."));
+        if (p.Spot != Spot.None) box.Children.Add(Ui.Muted($"Your name: the {(p.Spot == Spot.Finish ? "finish" : "spot")} is where you stand after the 30 second countdown, and you can't win. Or type x y z and play."));
         var go = Ui.Row(minutes, new TextBlock { Text = "minutes", VerticalAlignment = VerticalAlignment.Center }, spot, Ui.Btn("Start now", () =>
         {
             if (!int.TryParse(minutes.Text, out var m) || m < 1) { _why.Text = "Enter how many minutes it lasts."; return; }
@@ -86,9 +86,9 @@ public class EventsPage : UserControl, IServerTab
         _lines.Children.Clear();
         _lines.Children.Add(Party(vm));
         if (vm.Entry.Schedules.Count == 0)
-            _lines.Children.Add(new StackPanel { Spacing = 6, Children = { Look.Title("Nothing is planned"), Look.Text("Add a backup, restart, message or command on the right.") } });
+            _lines.Children.Add(new StackPanel { Spacing = 6, Children = { Look.Title("Nothing is planned") } });
         foreach (var t in vm.Entry.Schedules.ToList()) _lines.Children.Add(Line(vm, t, now));
-        if (vm.Entry.Schedules.Count > 0) _lines.Children.Add(Look.Card(Look.Text($"Players get a warning a minute before a restart. {(vm.Entry.KeepBackups > 0 ? $"The newest {vm.Entry.KeepBackups} planned backups are kept." : "Every backup is kept.")} The app has to be open for all of this."), 10, 0));
+        if (vm.Entry.Schedules.Count > 0) _lines.Children.Add(Look.Card(Look.Text($"Restarts warn players 1 minute ahead. {(vm.Entry.KeepBackups > 0 ? $"The newest {vm.Entry.KeepBackups} planned backups are kept. " : "")}Keep the app open."), 10, 0));
 
         _today.Children.Clear();
         _today.Children.Add(Look.Text("Later today", 16));
@@ -100,7 +100,7 @@ public class EventsPage : UserControl, IServerTab
 
     static (string Icon, string Title, string Text) What(ScheduledTask t) => t.Kind switch
     {
-        "Backup" => ("save", "Back up the server", "Goes in the backups folder"),
+        "Backup" => ("save", "Back up the server", ""),
         "Restart" => ("undo", "Restart the server", "Only if it's running"),
         "Broadcast" => ("chat", "Tell everyone", $"\"{t.Text}\""),
         "Event" => ("bolt", $"Start {PartyEvent.Find(t.Text)?.Name ?? "an event"}", "Only if someone is playing"),
@@ -184,7 +184,7 @@ public class EventsPage : UserControl, IServerTab
             Show();
         }, true);
         (add.HorizontalAlignment, add.HorizontalContentAlignment, add.Height, add.CornerRadius) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center, 40, new CornerRadius(0));
-        return new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0), Children = { Look.Text("Plan something", 16), kind, party, spot, when, time, text, _error, add } };
+        return new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0), Children = { Look.Text("New task", 16), kind, party, spot, when, time, text, _error, add } };
     }
 }
 

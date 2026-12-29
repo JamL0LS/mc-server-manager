@@ -50,8 +50,8 @@ public partial class ImportWindow : Window
         LoaderBox.Text = r.LoaderVersion;
         JarBox.Text = r.Jar;
         DetectText.Text = r.Type == ServerType.CustomJar
-            ? "This looks like a server type the app doesn't fully support yet (for example Spigot or Forge). It can still run the jar."
-            : $"Detected a {r.Type} server{(r.McVersion != "" ? $" for Minecraft {r.McVersion}" : "")}. Fix anything that's wrong below.";
+            ? "Not fully supported (like Spigot or Forge), but the jar can still run."
+            : $"Detected a {r.Type} server{(r.McVersion != "" ? $" for Minecraft {r.McVersion}" : "")}.";
         DetailsGrid.IsVisible = DetectText.IsVisible = true;
         EulaRow.IsVisible = !Installers.EulaAccepted(folder);
         ImportButton.IsEnabled = true;

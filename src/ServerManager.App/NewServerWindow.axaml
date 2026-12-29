@@ -5,7 +5,7 @@
         Title="New server" Width="560" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner">
   <StackPanel Margin="20" Spacing="12">
-    <TextBlock Classes="h1" Text="Create a new server" />
+    <TextBlock Classes="h1" Text="New server" />
 
     <Grid ColumnDefinitions="140,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
       <TextBlock Text="Name" VerticalAlignment="Center" />

@@ -112,27 +112,27 @@ public class SettingsTab : UserControl, IServerTab, IPick
     static readonly (string Group, Field[] Fields)[] Known =
     [
         ("General", [
-            new("motd", "Server description (MOTD)", "Shown under the server name in the multiplayer list."),
+            new("motd", "Server description (MOTD)", ""),
             new("max-players", "Max players", ""),
             new("gamemode", "Game mode", "", ["survival", "creative", "adventure", "spectator"]),
-            new("force-gamemode", "Force game mode", "Put players back in the default game mode when they join.", IsBool: true),
+            new("force-gamemode", "Force game mode", "Resets game mode on join.", IsBool: true),
             new("difficulty", "Difficulty", "", ["peaceful", "easy", "normal", "hard"]),
-            new("hardcore", "Hardcore", "One life. Players are banned to spectator on death.", IsBool: true),
-            new("pvp", "PvP", "Players can hurt each other.", IsBool: true),
+            new("hardcore", "Hardcore", "One life, then spectator.", IsBool: true),
+            new("pvp", "PvP", "", IsBool: true),
         ]),
         ("Access", [
-            new("online-mode", "Online mode", "Only allow real Minecraft accounts. Turn off only for LAN/offline play.", IsBool: true),
-            new("white-list", "Whitelist", "Only players on the whitelist can join. Choose them on the Players page.", IsBool: true),
-            new("enforce-whitelist", "Enforce whitelist", "Kick online players who aren't on the whitelist when it reloads.", IsBool: true),
+            new("online-mode", "Online mode", "Real accounts only. Off is for offline play.", IsBool: true),
+            new("white-list", "Whitelist", "Choose players on the Players page.", IsBool: true),
+            new("enforce-whitelist", "Enforce whitelist", "Kicks unlisted players on reload.", IsBool: true),
             new("server-port", "Port", "Default is 25565."),
-            new("spawn-protection", "Spawn protection radius", "Non-ops can't build this many blocks around spawn. 0 turns it off."),
-            new("allow-flight", "Allow flight", "Stops players being kicked for flying (needed by some mods).", IsBool: true),
+            new("spawn-protection", "Spawn protection radius", "No building for non-ops. 0 is off."),
+            new("allow-flight", "Allow flight", "Some mods need this.", IsBool: true),
             new("enable-command-block", "Command blocks", "", IsBool: true),
         ]),
         ("World", [
-            new("level-name", "World folder name", "Change to switch worlds. A new world is made if the folder doesn't exist."),
-            new("level-seed", "Seed", "Only used when a new world is created."),
-            new("level-type", "World type", "Only used when a new world is created.",
+            new("level-name", "World folder name", "A new name makes a new world."),
+            new("level-seed", "Seed", "New worlds only."),
+            new("level-type", "World type", "New worlds only.",
                 ["minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified", "minecraft:single_biome_surface"]),
             new("generate-structures", "Generate structures", "", IsBool: true),
             new("allow-nether", "Allow the Nether", "", IsBool: true),
@@ -140,10 +140,10 @@ public class SettingsTab : UserControl, IServerTab, IPick
             new("simulation-distance", "Simulation distance (chunks)", "How far away mobs and crops keep working."),
         ]),
         ("Resource pack", [
-            new("resource-pack", "Resource pack URL", "A direct download link to a .zip players get when they join."),
-            new("resource-pack-sha1", "Resource pack SHA-1", "Optional checksum so players re-download when the pack changes."),
+            new("resource-pack", "Resource pack URL", "Direct download link to a .zip."),
+            new("resource-pack-sha1", "Resource pack SHA-1", "Optional. Players re-download when it changes."),
             new("require-resource-pack", "Require resource pack", "Players who decline it are kicked.", IsBool: true),
-            new("resource-pack-prompt", "Resource pack message", "Shown when players are asked to download it."),
+            new("resource-pack-prompt", "Resource pack message", ""),
         ]),
     ];
 
@@ -200,7 +200,7 @@ public class SettingsTab : UserControl, IServerTab, IPick
         _left.Children.Clear();
         _right.Children.Clear();
         if (values.Count == 0)
-            _left.Children.Add(Ui.Muted("This server hasn't made its settings file yet. Start it once to see every setting, or set these now and they'll be used on first start."));
+            _left.Children.Add(Ui.Muted("Start the server once to see every setting. Changes made now still apply."));
         RunSection(_left, vm);
         if (MainWindow.Open is { } w)
         {
@@ -246,7 +246,7 @@ public class SettingsTab : UserControl, IServerTab, IPick
         if (n == 0 || !vm.IsActive) return;
         var restart = Ui.Btn("Restart now", () => vm.RestartCommand.Execute(null));
         restart.Paint(BackgroundProperty, "Card").Paint(ForegroundProperty, "Ink");
-        var who = vm.OnlinePlayers.Count switch { 0 => "Nobody is playing right now.", 1 => "One person is playing right now.", var p => $"{p} people are playing right now." };
+        var who = vm.OnlinePlayers.Count switch { 0 => "Nobody playing.", var p => $"{p} playing." };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Children =
             { Look.Icon("warn", 20), Look.At(new TextBlock { Text = $"{(n == 1 ? "1 change needs" : $"{n} changes need")} a restart. {who}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 1), Look.At(restart, 2) } };
         var b = new Border { Child = row, Padding = new Thickness(16, 10), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 12) }.Paint(Border.BackgroundProperty, "Acc");
@@ -301,11 +301,11 @@ public class SettingsTab : UserControl, IServerTab, IPick
             mem.ValueChanged += (_, e) => { vm.MemoryMb = (int)e.NewValue; memText.Text = vm.MemoryText; Saved("Memory"); };
             var java = new ComboBox { ItemsSource = ServerViewModel.JavaVersions, SelectedItem = vm.JavaMajor, MinWidth = 90 };
             java.SelectionChanged += (_, _) => { if (java.SelectedItem is int v) { vm.JavaMajor = v; Saved("Java version"); } };
-            stack.Children.Add(Look.Row("bolt", "Memory", "RAM the server may use", mem, memText));
+            stack.Children.Add(Look.Row("bolt", "Memory", "", mem, memText));
             stack.Children.Add(Look.Row("box", "Java version", vm.JavaHint, java));
-            stack.Children.Add(Look.Row("term", "Extra Java arguments", "Only if you know you need them", Typed(vm.ExtraJvmArgs, "e.g. -XX:+UseG1GC", v => { vm.ExtraJvmArgs = v; Saved("Java arguments"); })));
+            stack.Children.Add(Look.Row("term", "Extra Java arguments", "", Typed(vm.ExtraJvmArgs, "e.g. -XX:+UseG1GC", v => { vm.ExtraJvmArgs = v; Saved("Java arguments"); })));
         }
-        stack.Children.Add(Look.Row("undo", "Restart after a crash", "The app starts the server again by itself", new Switch(vm.AutoRestart, "Restart after a crash", on => { vm.AutoRestart = on; _status.Text = "Restart after a crash saved."; })));
+        stack.Children.Add(Look.Row("undo", "Restart after a crash", "", new Switch(vm.AutoRestart, "Restart after a crash", on => { vm.AutoRestart = on; _status.Text = "Restart after a crash saved."; })));
     }
 
     /// <summary>A text box that saves when you press Enter or leave it.</summary>
@@ -324,7 +324,6 @@ public class SettingsTab : UserControl, IServerTab, IPick
     {
         var e = vm.Entry;
         stack.Children.Add(Ui.Heading("Calcite"));
-        stack.Children.Add(Ui.Muted("Calcite uses vanilla's settings (below) with the same defaults. It has no memory setting because it uses what it needs."));
 
         // eula.txt opt-ins
         var eula = Path.Combine(e.Folder, "eula.txt");
@@ -388,7 +387,7 @@ public class SettingsTab : UserControl, IServerTab, IPick
         stack.Children.Add(Ui.Row(new TextBlock { Text = "World folder to load", Width = 160, VerticalAlignment = VerticalAlignment.Center }, world));
         stack.Children.Add(Ui.Row(new TextBlock { Text = "Folder the worlds are in", Width = 160, VerticalAlignment = VerticalAlignment.Center }, universe));
         stack.Children.Add(new TextBlock { Text = "Next start only", Margin = new Thickness(0, 6, 0, 0) });
-        stack.Children.Add(Ui.Muted("These run once, then switch themselves off. Back up first, on the World page."));
+        stack.Children.Add(Ui.Muted("These run once. Back up first."));
         stack.Children.Add(upgrade);
         stack.Children.Add(cache);
         stack.Children.Add(regions);
@@ -420,7 +419,7 @@ public class SettingsTab : UserControl, IServerTab, IPick
         var moves = Content_.SplitDimensions(e);
         if (moves.Count > 0)
         {
-            stack.Children.Add(Ui.Muted("This world came from Paper or Spigot, which keep the Nether and the End in separate folders. Calcite needs them inside the world folder."));
+            stack.Children.Add(Ui.Muted("Calcite needs the Nether and End inside the world folder."));
             var move = Ui.Btn("Move the Nether and End into the world", () =>
             {
                 if (!vm.IsStopped) { _status.Text = "Stop the server first."; return; }
@@ -494,7 +493,7 @@ public class ContentTab : UserControl, IServerTab
             { new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _title, Look.At(right, 1) } }, _sub } };
         var outline = new Avalonia.Controls.Shapes.Rectangle { StrokeThickness = 2, StrokeDashArray = [4, 3], RadiusX = 8, RadiusY = 8 }.Paint(Avalonia.Controls.Shapes.Shape.StrokeProperty, "Ink");
         var drop = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(14, 10), Children =
-            { Look.Icon("file", 20), Look.At(new TextBlock { Text = "Have a file already? Drop it anywhere on this page.", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 1), Look.At(Ui.Row(_choose, Ui.Btn("Open folder", () => Ui.OpenFolder(_dir))), 2) } };
+            { Look.Icon("file", 20), Look.At(new TextBlock { Text = "Or drop files anywhere here.", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 1), Look.At(Ui.Row(_choose, Ui.Btn("Open folder", () => Ui.OpenFolder(_dir))), 2) } };
         var strip = new Panel { Margin = new Thickness(0, 8, 14, 0), Children = { new Border { CornerRadius = new CornerRadius(8), Opacity = .8 }.Paint(Border.BackgroundProperty, "Bg"), outline, drop } };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(strip, Dock.Bottom);
@@ -522,9 +521,9 @@ public class ContentTab : UserControl, IServerTab
         var what = Plugins ? "plugin" : IsModsTab ? "mod" : "datapack";
         var off = _items.Count(i => !i.Enabled);
         _title.Text = _items.Count == 0 ? $"No {what}s yet" : $"{_items.Count} {what}{(_items.Count == 1 ? "" : "s")}{(off > 0 ? $", {off} off" : "")}";
-        _sub.Text = Plugins ? $"Each one has to work with Paper {e.McVersion}. Changes count after a restart."
-            : IsModsTab ? $"Each one has to be for {e.Type} {e.McVersion}. Changes count after a restart."
-            : $"In the world \"{Path.GetFileName(Content_.WorldDir(e))}\". Type reload in the bar below, or restart, to use changes.";
+        _sub.Text = Plugins ? $"For Paper {e.McVersion}. Restart to apply."
+            : IsModsTab ? $"For {e.Type} {e.McVersion}. Restart to apply."
+            : $"World \"{Path.GetFileName(Content_.WorldDir(e))}\". Type reload below, or restart.";
         _browse.IsVisible = IsModsTab && Modrinth.Loader(Plugins ? ServerType.Paper : e.Type) != null;
         _find.Watermark = $"Search your {what}s";
         _find.IsVisible = _items.Count > 6;
@@ -589,7 +588,7 @@ public class ContentTab : UserControl, IServerTab
     async Task RemoveItem(ContentItem item)
     {
         var choice = await Dialogs.Choose(Ui.Owner(this), $"Remove {item.Name}?",
-            $"This deletes {item.FileName} from the server. To keep it but stop it loading, switch it off instead.", "Delete", "Cancel");
+            $"Deletes {item.FileName}. To keep it, switch it off instead.", "Delete", "Cancel");
         if (choice == 0) Act(() => Content_.Remove(_dir, item));
     }
 }
@@ -642,8 +641,8 @@ public class ConfigTab : UserControl, IServerTab
         _switching = false;
         if (_files.SelectedItem == null) { _current = null; _editor.Text = ""; _saved = ""; _editor.IsEnabled = false; }
         _status.Text = files.Count == 0
-            ? Plugins ? "No config files yet. Plugins create theirs the first time the server starts." : "No config files yet. Mods create theirs the first time the server starts."
-            : "Pick a file on the left. Most changes need a restart.";
+            ? "No config files yet. They appear after the first start."
+            : "Most changes need a restart.";
     }
 
     void Open(string rel)
@@ -768,7 +767,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
         Ui.Detach(_status);
         if (_picked is not { } who)
         {
-            _detail.Children.Add(Look.Card(new StackPanel { Spacing = 8, Children = { Look.Title("Nobody has been here yet"), Look.Text("Type a player's name on the left to let them in, make them an operator or ban them.") } }, 20, 16));
+            _detail.Children.Add(Look.Card(new StackPanel { Spacing = 8, Children = { Look.Title("Nobody has been here yet") } }, 20, 16));
             return;
         }
         var here = online.Contains(who, StringComparer.OrdinalIgnoreCase);
@@ -800,13 +799,13 @@ public class PlayersTab : UserControl, IServerTab, IPick
             return row.Paint(Border.BackgroundProperty, "Bg");
         }
         facts.Children.Add(new Inventory(vm, who, here));
-        facts.Children.Add(new TextBlock { Text = $"What {who} may do", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
-        facts.Children.Add(Can("check", "Whitelist", props.LastOrDefault(p => p.Key == "white-list").Value == "true" ? "Can join while the whitelist is on" : "The whitelist is off, so anyone can join", White, "whitelist add", "whitelist remove"));
-        facts.Children.Add(Can("bolt", "Operator", "Can use every command", Ops, "op", "deop"));
-        facts.Children.Add(Can("x", "Banned", "Can't join until you switch this off", Banned, "ban", "pardon"));
+        facts.Children.Add(new TextBlock { Text = "Permissions", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
+        facts.Children.Add(Can("check", "Whitelist", props.LastOrDefault(p => p.Key == "white-list").Value == "true" ? "" : "Whitelist is off", White, "whitelist add", "whitelist remove"));
+        facts.Children.Add(Can("bolt", "Operator", "All commands", Ops, "op", "deop"));
+        facts.Children.Add(Can("x", "Banned", "", Banned, "ban", "pardon"));
         if (here)
         {
-            var text = new TextBox { Watermark = $"Only {who} sees it", Height = 40 };
+            var text = new TextBox { Watermark = $"Message only {who} sees", Height = 40 };
             void Tell()
             {
                 if ((text.Text ?? "").Trim() is not { Length: > 0 } t) return;
@@ -817,11 +816,9 @@ public class PlayersTab : UserControl, IServerTab, IPick
             text.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Tell(); };
             var send = Ui.Btn("Send", Tell, true);
             send.Height = 40;
-            facts.Children.Add(new TextBlock { Text = "Send a message", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
-            facts.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { text, Look.At(send, 1) } });
+                facts.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { text, Look.At(send, 1) } });
         }
         facts.Children.Add(_status);
-        facts.Children.Add(Ui.Muted(vm.IsStopped ? "New names are checked with Mojang to find the player's account." : "The server is running, so changes count right away."));
         DockPanel.SetDock(left, Dock.Left);
         _detail.Children.Add(new Border { CornerRadius = new CornerRadius(16), ClipToBounds = true, Child = new DockPanel { Children = { left, new ScrollViewer { Content = facts } } } }.Paint(Border.BackgroundProperty, "Card"));
     }
@@ -885,7 +882,7 @@ class Inventory : StackPanel
             await Fill();
         };
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        head.Children.Add(Look.Two("What they're carrying", state == null ? "" : $"Saved {(state.Saved.Date == DateTime.Today ? $"at {state.Saved:t}" : $"on {state.Saved:d MMM}, {state.Saved:t}")}. The server does that every few minutes.", 16));
+        head.Children.Add(Look.Two("Inventory", state == null ? "" : $"Saved {(state.Saved.Date == DateTime.Today ? $"at {state.Saved:t}" : $"on {state.Saved:d MMM}, {state.Saved:t}")}", 16));
         if (_here && _vm.IsRunning) head.Children.Add(Look.At(save, 1));
         else if (!_here && state != null) head.Children.Add(Look.At(Ui.Btn("From a backup...", async () =>
         {

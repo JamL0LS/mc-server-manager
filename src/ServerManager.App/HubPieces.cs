@@ -108,7 +108,7 @@ partial class HubPage
             Look.Text("Lock", 14), listed, key,
             Look.Text("Open only between"),
             Ui.Row(Time("Opens", now.From, t => now with { From = t }), Time("Closes", now.To, t => now with { To = t })),
-            Ui.Muted("A lock guards the portal. Someone who types the server's own address still gets to it, so use its whitelist to keep people out."),
+            Ui.Muted("The server's own address skips locks. Use its whitelist too."),
         } };
         if (_vm.Hub is { } hub)
         {
@@ -140,7 +140,7 @@ partial class HubPage
         foreach (var (id, name) in HubExtras.Games) Tick(name, x.On.Contains(id), on => { if (on) x.On.Add(id); else x.On.Remove(id); });
         Tick("Event stage", x.Stage, on => x.Stage = on);
         Tick("Trophy hall (Minecraft 1.21.9+)", x.Trophies, on => x.Trophies = on);
-        list.Children.Add(Ui.Muted("They appear after Publish, away from the plaza and only where there's empty air. Turning a game off leaves its blocks."));
+        list.Children.Add(Ui.Muted("Added on Publish, only into empty air. Turning one off leaves its blocks."));
         return Look.Card(list);
     }
 

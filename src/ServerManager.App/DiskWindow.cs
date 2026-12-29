@@ -53,7 +53,7 @@ static class DiskWindow
         logs = Ui.Btn("Clear old logs", () => _ = ClearLogs());
         async Task ClearLogs()
         {
-            if (await Dialogs.Choose(win, "Clear old logs?", "Zipped old logs and all crash reports except the newest are deleted for good. The current log stays.", "Clear them", "Cancel") != 0) return;
+            if (await Dialogs.Choose(win, "Clear old logs?", "Deletes zipped old logs and all but the newest crash report, for good.", "Clear them", "Cancel") != 0) return;
             await Run("Clearing old logs...", async () => $"Freed {DiskSpace.Size(await Task.Run(() => DiskSpace.ClearOldLogs(e)))}.");
         }
 
@@ -73,7 +73,7 @@ static class DiskWindow
             if (await Dialogs.Choose(win, "Trim the world?",
                     $"{found.Removed:N0} chunks where players spent {Times[time.SelectedIndex].Name} are removed and generate fresh next time. " +
                     "Anything changed there by commands or world tools, rather than by players being there, is lost. " +
-                    "A full backup is made first, so you can bring the world back.", "Trim it", "Cancel") != 0) return;
+                    "A full backup is made first.", "Trim it", "Cancel") != 0) return;
             await Run("Backing up before trimming...", async () =>
             {
                 if (!vm.IsStopped) return "Stop the server first.";
@@ -88,9 +88,9 @@ static class DiskWindow
         {
             Look.Title("Disk space"), sizes, logs,
             Ui.Heading("Old backups"), keep,
-            Ui.Muted("Counted separately for planned backups and for those made before an update, restore or trim. Older ones are deleted at the next backup. Backups you make yourself are always kept."),
+            Ui.Muted("Counted separately for planned and automatic backups. Older ones go at the next backup. Yours are always kept."),
             Ui.Heading("Trim the world"),
-            Ui.Muted("Removes land nobody stayed in. Land near spawn and near places players used is kept."),
+            Ui.Muted("Removes land nobody stayed in. Spawn and used areas are kept."),
             Ui.Row(new TextBlock { Text = "Players spent", VerticalAlignment = VerticalAlignment.Center }, time, trim),
             status,
             Win.Buttons(Ui.Btn("Close", () => win.Close())),

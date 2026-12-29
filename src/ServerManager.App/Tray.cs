@@ -80,7 +80,7 @@ static class Tray
         if (ask && running.Count > 0)
         {
             Show();
-            if (await Dialogs.Choose(_window!, "Servers are still running", $"{running.Count} server(s) are running. Quitting will save and stop them first.", "Stop servers and quit", "Cancel") != 0) return;
+            if (await Dialogs.Choose(_window!, "Servers are still running", $"{running.Count} server(s) are running. They will be saved and stopped.", "Stop servers and quit", "Cancel") != 0) return;
         }
         _quitting = true;
         await Task.WhenAll(running.Select(s => s.Process.Stop()));
@@ -109,8 +109,8 @@ static class Tray
         var keep = new Switch(AppSettings.Current.Tray, "Keep running in the tray", on => { AppSettings.Current.Tray = on; AppSettings.Current.Save(); });
         yield return Look.Row("home", "Keep running in the tray", "Closing the window leaves your servers on", keep);
         if (OperatingSystem.IsWindows())
-            yield return Look.Row("sun", "Start with Windows", "Opens in the tray when you sign in", new Switch(Autostart.Enabled, "Start with Windows", on => Autostart.Enabled = on));
-        yield return Look.Row("game", "Gaming mode", "Your game gets the processor before your servers do", new Switch(AppSettings.Current.GamingMode, "Gaming mode", Gaming));
+            yield return Look.Row("sun", "Start with Windows", "", new Switch(Autostart.Enabled, "Start with Windows", on => Autostart.Enabled = on));
+        yield return Look.Row("game", "Gaming mode", "Games get the processor first", new Switch(AppSettings.Current.GamingMode, "Gaming mode", Gaming));
         string[] kinds = ["Everything", "Problems only", "Off"];
         var pick = new ComboBox { ItemsSource = kinds, SelectedIndex = Math.Max(0, Array.IndexOf(kinds, AppSettings.Current.Notifications)), MinWidth = 100 };
         pick.SelectionChanged += (_, _) => { AppSettings.Current.Notifications = kinds[pick.SelectedIndex]; AppSettings.Current.Save(); };

@@ -61,7 +61,7 @@
         <StackPanel Margin="24,0" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel" TextElement.Foreground="#2B1A00">
           <Border IsVisible="{Binding EulaNeeded, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8" Margin="0,14,0,0">
             <WrapPanel>
-              <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Minecraft's EULA has to be accepted before this server can start." />
+              <TextBlock VerticalAlignment="Center" Margin="0,0,12,0" Text="Accept Minecraft's EULA to start this server." />
               <HyperlinkButton Content="Read the EULA" NavigateUri="https://aka.ms/MinecraftEULA" Foreground="#2B1A00" Margin="0,0,12,0" />
               <Button Content="I accept, start the server" Background="#2B1A00" Foreground="#FFFFFF" Command="{Binding AcceptEulaCommand}" />
             </WrapPanel>
@@ -81,7 +81,7 @@
       <Border x:Name="CommandBar" Grid.Row="3" ZIndex="2" VerticalAlignment="Bottom" Margin="24,0,24,16" Height="48" CornerRadius="10" Padding="16,0,6,0">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <TextBlock Text="&gt;_" VerticalAlignment="Center" />
-          <TextBox x:Name="CommandBox" Grid.Column="1" Text="{Binding Selected.CommandText}" Watermark="Type a command, like say hello" Margin="6,0"
+          <TextBox x:Name="CommandBox" Grid.Column="1" Text="{Binding Selected.CommandText}" Watermark="Command, like say hello" Margin="6,0"
                    Background="Transparent" BorderThickness="0" AutomationProperties.Name="Command" KeyDown="Command_KeyDown" />
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" Margin="0,0,12,0">
             <TextBlock x:Name="NoteText" MaxWidth="420" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />

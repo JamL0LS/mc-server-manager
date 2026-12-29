@@ -227,7 +227,7 @@ public class ModpackWindow
                     packMc.Text = g.Mc; packLoader.Text = g.Loader;
                     packRow.IsVisible = true;
                     nameBox.Text = Path.GetFileNameWithoutExtension(p);
-                    progress.Status.Text = g.Note != "" ? g.Note : "Found the pack's loader and versions. Check them, then install.";
+                    progress.Status.Text = g.Note != "" ? g.Note : "Check the loader and versions, then install.";
                 }
                 else
                 {
@@ -286,7 +286,7 @@ public class ModpackWindow
         var searchRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         searchRow.Children.Add(query);
         Grid.SetColumn(searchBtn, 1); searchBtn.Margin = new Thickness(8, 0, 0, 0); searchRow.Children.Add(searchBtn);
-        var zipHelp = Ui.Muted("On the pack's CurseForge page, open Files, click the version you want, and download its Server Pack (a separate download from the main file). Then choose that .zip here.");
+        var zipHelp = Ui.Muted("On CurseForge: Files, pick a version, download its Server Pack, then choose that .zip.");
         zipHelp.IsVisible = false;
         packRow.Children.Add(Ui.Row(new TextBlock { Text = "Loader", VerticalAlignment = VerticalAlignment.Center }, packType, packMc, packLoader));
         var versionRow = Labeled("Version", versions);
@@ -402,7 +402,7 @@ public class UpdateWindow
         var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 10), Children =
         {
             new TextBlock { Text = "Change Minecraft version", Classes = { "h1" } },
-            Ui.Muted($"Currently {e.Summary}. A full backup is made first, in the server's backups folder. Going to an older version can break worlds."),
+            Ui.Muted($"Currently {e.Summary}. A full backup is made first. Older versions can break worlds."),
             mc, loader,
         } };
         var bottom = new StackPanel { Spacing = 8, Margin = new Thickness(0, 10, 0, 0), Children =

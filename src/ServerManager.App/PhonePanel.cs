@@ -237,11 +237,11 @@ public static class PhonePanelWindow
         {
             address.Text = PhonePanel.Running ? PhonePanel.Address : "";
             status.Text = PhonePanel.Error ?? (PhonePanel.Running
-                ? "On. Open this address in your phone's browser while it's on the same Wi-Fi:"
+                ? "On. Open on your phone, on the same Wi-Fi:"
                 : s.Enabled && !s.HasPassword ? "Set a password to turn it on." : "Off.");
         }
 
-        stack.Children.Add(Ui.Muted("Start, stop and watch your servers from your phone's browser. It works on your home Wi-Fi only; don't forward this port on your router, because the panel isn't encrypted."));
+        stack.Children.Add(Ui.Muted("Home Wi-Fi only. Don't forward this port: the panel isn't encrypted."));
         stack.Children.Add(enabled);
         stack.Children.Add(Ui.Row(new Avalonia.Controls.TextBlock { Text = "Port", Width = 80, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, port));
         stack.Children.Add(Ui.Row(new Avalonia.Controls.TextBlock { Text = "Password", Width = 80, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, pw));
@@ -259,7 +259,7 @@ public static class PhonePanelWindow
         }, true));
         stack.Children.Add(status);
         stack.Children.Add(address);
-        stack.Children.Add(Ui.Muted("The first time it turns on, Windows may ask whether to allow the app on networks. Tick Private networks and press Allow. The app must stay open for the panel to work."));
+        stack.Children.Add(Ui.Muted("If Windows asks, tick Private networks and Allow. Keep the app open."));
         ShowState();
         var w = Win.Make("Phone panel", 560, new Avalonia.Controls.ScrollViewer { Content = stack });
         w.Height = 480;

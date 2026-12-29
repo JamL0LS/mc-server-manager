@@ -153,11 +153,11 @@ public class WorldsTab : UserControl, IServerTab
             Worlds.Switch(vm.Entry, n);
             win.Close();
             Load(vm);
-            _status.Text = $"\"{n}\" is made when the server next starts. Set its seed and type in Settings first if you want.";
+            _status.Text = $"\"{n}\" is made on next start. Seed and type are in Settings.";
             _status.IsVisible = true;
         }
         name.KeyDown += (_, k) => { if (k.Key == Avalonia.Input.Key.Enter) Make(); };
-        win = Win.Small("New world", new StackPanel { Spacing = 12, Children = { Look.Title("New world"), Look.Text("The world you use now stays in its folder, and you can go back to it."), name, err,
+        win = Win.Small("New world", new StackPanel { Spacing = 12, Children = { Look.Title("New world"), Look.Text("Your current world is kept."), name, err,
             Win.Buttons(Ui.Btn("Make it", Make, true), Ui.Btn("Cancel", () => win.Close())) } });
         await win.ShowDialog(Ui.Owner(this));
     }
@@ -213,7 +213,7 @@ public class WorldsTab : UserControl, IServerTab
     async Task Reset(string dim, string label)
     {
         if (await Dialogs.Choose(Ui.Owner(this), $"Reset the {label}?",
-                $"Everything built in the {label} is removed and it generates fresh next start. A zip of the old one is saved in backups.",
+                $"Everything built in the {label} is removed; it regenerates next start. A zip is saved in backups.",
                 $"Reset the {label}", "Cancel") != 0) return;
         Map3DView.Stop();
         await Run($"Resetting the {label}...", async () => !_vm!.IsStopped ? "Stop the server first." :
@@ -226,7 +226,7 @@ public class WorldsTab : UserControl, IServerTab
     async Task Restore(FileInfo b)
     {
         if (await Dialogs.Choose(Ui.Owner(this), "Bring back this backup?",
-                $"The server folder goes back to how it was in {b.Name}. A backup of how it is now is made first, so you can undo this.",
+                $"The server folder goes back to {b.Name}. It is backed up first, so you can undo.",
                 "Bring it back", "Cancel") != 0) return;
         Map3DView.Stop();
         await Run("Restoring...", async () =>
@@ -310,12 +310,12 @@ public class WorldsTab : UserControl, IServerTab
             var (x, z, r) = await Task.Run(() => { var (sx, sz) = WorldMap.Spawn(world); return (sx, sz, WorldMap.Render(world, radius, sx, sz)); });
             if (r.Chunks == 0)
             {
-                _mapText.Text = r.Regions == 0 ? "The map shows here once the world has been saved. Minecraft does that every 5 minutes and when the server stops."
+                _mapText.Text = r.Regions == 0 ? "The map shows once the world is saved (every 5 minutes, or on stop)."
                     : $"Found {r.Regions} region file(s) but couldn't draw them" + (r.Skipped != "" ? $": {r.Skipped}." : ". Try a bigger size.");
                 return;
             }
             var bmp = Picture(r);
-            Maps[key] = (bmp, $"The Overworld around spawn ({x}, {z}) at {DateTime.Now:t}. North is up." + (r.Skipped != "" ? $" Skipped: {r.Skipped}." : ""));
+            Maps[key] = (bmp, $"The Overworld around spawn ({x}, {z}) at {DateTime.Now:t}." + (r.Skipped != "" ? $" Skipped: {r.Skipped}." : ""));
         }
         catch (Exception ex) { _mapText.Text = $"Couldn't draw the map: {ex.Message}"; return; }
         finally { _drawing = false; if (_redraw != null) _redraw.IsEnabled = true; }

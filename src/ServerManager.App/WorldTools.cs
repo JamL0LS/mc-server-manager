@@ -64,7 +64,7 @@ class MapPicker : Border
         {
             var world = Content_.WorldDir(e);
             var r = await Task.Run(() => { var (x, z) = WorldMap.Spawn(world); return WorldMap.Render(world, radius, x, z); });
-            if (r.Chunks == 0) { _note.Text = "No map yet. It shows once the world has been saved."; return; }
+            if (r.Chunks == 0) { _note.Text = "No map until the world is saved."; return; }
             _map = r;
             _image.Source = WorldsTab.Picture(r);
             _note.Text = "";
@@ -130,7 +130,7 @@ static class WorldTools
             if (chunks > 10_000) { status.Text = "That is very large. Bring back the whole backup on the World page instead."; return; }
             if (await Dialogs.Choose(win, "Roll back this area?",
                     $"{chunks:N0} chunks in the {dim.SelectedItem} go back to how they were on {zip.LastWriteTime:d MMM}, {zip.LastWriteTime:t}: blocks, chests and animals there. " +
-                    "What players carry is not changed. A backup is made first, so you can undo this.", "Roll it back", "Cancel") != 0) return;
+                    "What players carry is unchanged. A backup is made first.", "Roll it back", "Cancel") != 0) return;
             if (!vm.IsStopped || vm.IsBusy) { status.Text = "The server or another job started. Nothing was changed."; return; }
             (busy, go.IsEnabled, vm.BusyText, status.Text) = (true, false, "Backing up...", "Backing up...");
             string msg;
@@ -156,7 +156,7 @@ static class WorldTools
             Look.Title("Roll back one area"),
             Ui.Row(Label("From backup"), from, dim),
             map,
-            Ui.Row(Label("Map shows"), size, Ui.Muted("Drag on the map, or type below.")),
+            Ui.Row(Label("Map shows"), size, Ui.Muted("Drag to select, or type below.")),
             Ui.Row(Label("X"), x1, Label("Z"), z1, Label("to X"), x2, Label("Z"), z2),
             status,
             Win.Buttons(go, Ui.Btn("Close", () => win.Close()))), 560);
@@ -200,11 +200,11 @@ static class WorldTools
         Window win = null!;
         win = Win.Small("World border", Page(
             Look.Title("World border"),
-            Ui.Muted("Players can't go past it. This sets the Overworld's border."),
+            Ui.Muted("Overworld only."),
             map,
-            Ui.Row(Label("Map shows"), zoom, Ui.Muted("Click the map to set the middle.")),
+            Ui.Row(Label("Map shows"), zoom, Ui.Muted("Click to set the middle.")),
             Ui.Row(Label("Middle X"), cx, Label("Z"), cz),
-            Ui.Row(Label("Width"), size, Label("blocks, over"), minutes, Label("minutes (0 is at once)")),
+            Ui.Row(Label("Width"), size, Label("blocks, over"), minutes, Label("minutes (0 = now)")),
             status,
             Win.Buttons(Ui.Btn("Set the border", Apply, true), Ui.Btn("Remove the border", () => Send("worldborder set 59999968")), Ui.Btn("Close", () => win.Close()))), 560);
         _ = map.Draw(e, 1024);
@@ -271,7 +271,7 @@ static class WorldTools
         Window win = null!;
         win = Win.Small("Make land ahead of time", Page(
             Look.Title("Make land ahead of time"),
-            Ui.Muted("The server makes the Overworld now, so exploring lags less later. You can close this window; it carries on while the server and app run. Starting again skips what is done."),
+            Ui.Muted("Makes the Overworld now so exploring lags less. Runs while the server and app are on; restarting skips finished land."),
             Ui.Row(radius, Label("around X"), cx, Label("Z"), cz),
             note, pausing, bar, status,
             Win.Buttons(start, stop, Ui.Btn("Close", () => win.Close()))), 560);
@@ -342,7 +342,7 @@ static class WorldTools
 
         win = Win.Small($"{who}'s items", Page(
             Look.Title($"Bring back {who}'s items"),
-            Ui.Muted($"{who} must be out of the game. The server can keep running."),
+            Ui.Muted($"{who} must be out of the game."),
             status, new ScrollViewer { Content = list, MaxHeight = 420 },
             Win.Buttons(Ui.Btn("Close", () => win.Close()))), 560);
         _ = Fill().ContinueWith(t => { if (t.Exception != null) status.Text = $"Couldn't read the backups: {t.Exception.InnerException!.Message}"; }, TaskScheduler.FromCurrentSynchronizationContext());
@@ -382,8 +382,7 @@ static class WorldTools
                 await Task.Run(() => PackHost.Set(e, path, host, n));
                 app.PackPort = n;
                 app.Save();
-                status.Text = (vm.IsStopped ? "Ready." : "Ready. Restart the server so it tells players.") +
-                    $" Friends elsewhere also need port {n} forwarded on your router.";
+                status.Text = vm.IsStopped ? "Ready." : "Ready. Restart the server so it tells players.";
             }
             catch (Exception x) { status.Text = $"Failed: {x.Message}"; }
             Show();
@@ -393,7 +392,7 @@ static class WorldTools
         Show();
         win = Win.Small("Resource pack", Page(
             Look.Title("Resource pack"),
-            Ui.Muted("Pick a .zip and players are offered it when they join. This app sends it to them, so it must be open (or in the tray) then. Friends elsewhere need the port below forwarded on your router, like the game's port."),
+            Ui.Muted("Offered to players on join, sent by this app, so keep it open. Friends elsewhere need the port below forwarded."),
             state,
             Ui.Row(Label("Port"), port, Ui.Btn("Choose a pack...", () => _ = Choose(), true), remove),
             status,

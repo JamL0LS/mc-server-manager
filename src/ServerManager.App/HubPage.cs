@@ -109,12 +109,12 @@ partial class HubPage : UserControl
         {
             _side.Children.Add(Look.Card(new StackPanel { Spacing = 10, Children =
             {
-                Look.Text("A hub is a small world your friends arrive in. Each portal in it leads to one of your servers.", 14),
-                Look.Text("Making it downloads Paper and the ViaVersion plugins, and takes port 25565 as your one address. You still have to accept Minecraft's EULA when you first start it."),
+                Look.Text("A small world your friends arrive in, with a portal to each server.", 14),
+                Look.Text("Downloads Paper and ViaVersion and uses port 25565. Accept the EULA on first start."),
                 Look.Btn("plus", "Create a hub", () => _ = Run(async () =>
                 {
                     await _vm.CreateHub(new Progress<string>(Say), new Progress<double>(_ => { }));
-                    return "Your hub is ready. Drag your servers onto the spots, then publish.";
+                    return "Drag servers onto the spots, then publish.";
                 }), true),
                 _status,
             } }));
@@ -131,7 +131,7 @@ partial class HubPage : UserControl
         var undo = Look.Btn("undo", "Previous layout", () => { layout.GoBack(); layout.Save(); Say("The earlier layout is back here. Publish to put it in the game."); Rebuild(); });
         undo.IsEnabled = layout.History.Count > 0;
         _side.Children.Add(Ui.Row(publish, undo));
-        _side.Children.Add(Ui.Muted(layout.Changed || _vm.Extras.Unpublished ? "Changes not in the game yet." : "The game matches this."));
+        _side.Children.Add(Ui.Muted(layout.Changed || _vm.Extras.Unpublished ? "Not published yet." : "Published."));
         _side.Children.Add(_status);
 
         var address = new TextBox { Text = hub.Entry.Domain, Watermark = "Found when you publish" };

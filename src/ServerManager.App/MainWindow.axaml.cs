@@ -325,7 +325,7 @@ public partial class MainWindow : Window
     async Task ForceStop(ServerViewModel s)
     {
         if (!s.Process.CanCancelStart && await Dialogs.Choose(this, $"Force stop {s.Name}?",
-            "This closes the server right away without saving. Anything since its last save is lost.",
+            "Closes without saving. Changes since the last save are lost.",
             "Force stop", "Cancel") != 0) return;
         if (s.KillCommand.CanExecute(null)) s.KillCommand.Execute(null);
     }
@@ -488,13 +488,13 @@ public partial class MainWindow : Window
         };
         var section = new StackPanel { Spacing = 8, Children =
         {
-            Look.Row("phone", "Phone panel", "Control your servers from your phone", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
+            Look.Row("phone", "Phone panel", "", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
             Look.Row("undo", "App updates", $"You have v{AppUpdate.Current}", _updateStatus, _updateButton),
-            Look.Row("undo", "Nightly builds", "Quick fixes early, less tested", nightly),
-            Look.Row("box", "Textures", Game.Jar == "" ? "Minecraft isn't on this PC, or somewhere else" : $"Found Minecraft {Game.Version} on this PC", textures),
-            Look.Row("map", "Backgrounds", Game.Blocks == null ? "Only with Minecraft's textures" : "What's behind each page", backgrounds),
-            Look.Row("bell", "Sounds", "Each page has its own block sound", volume),
-            Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), Creative Commons Attribution Share Alike, moved onto the text line for this app."),
+            Look.Row("undo", "Nightly builds", "Less tested", nightly),
+            Look.Row("box", "Textures", Game.Jar == "" ? "Minecraft not found" : $"Minecraft {Game.Version} found", textures),
+            Look.Row("map", "Backgrounds", Game.Blocks == null ? "Needs Minecraft's textures" : "", backgrounds),
+            Look.Row("bell", "Sounds", "", volume),
+            Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), CC BY-SA, adjusted for this app."),
         } };
         section.Children.InsertRange(1, Tray.Rows());
         return section;
@@ -505,7 +505,7 @@ public partial class MainWindow : Window
     {
         var picked = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose your launcher's folder" });
         if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } dir) return;
-        if (await Task.Run(() => GameFinder.In(dir)) == null) { await Dialogs.Message(this, "No Minecraft there", "The app needs Minecraft 1.21 or newer. Start the game once in your launcher so it gets downloaded, then try again."); return; }
+        if (await Task.Run(() => GameFinder.In(dir)) == null) { await Dialogs.Message(this, "No Minecraft there", "Needs Minecraft 1.21 or newer. Start it once in your launcher, then try again."); return; }
         AppSettings.Current.GameFolder = dir;
         AppSettings.Current.Save();
         await Game.Load();
@@ -598,7 +598,7 @@ public partial class MainWindow : Window
             return;
         }
         var choice = await Dialogs.Choose(this, $"Remove \"{s.Name}\"?",
-            "Removing only takes it off this list. The server's files stay where they are, so you can import it again later.",
+            "Its files stay on disk, so you can import it again.",
             "Remove from list", "Cancel");
         if (choice == 0) Vm.Remove(s);
     }
@@ -619,7 +619,7 @@ public partial class MainWindow : Window
         if (running.Count == 0) return;
         e.Cancel = true;
         var choice = await Dialogs.Choose(this, "Servers are still running",
-            $"{running.Count} server(s) are running. Closing will save and stop them first.",
+            $"{running.Count} server(s) are running. They will be saved and stopped.",
             "Stop servers and close", "Cancel");
         if (choice != 0) return;
         Title = "MC Server Manager - stopping servers...";

@@ -347,7 +347,7 @@ class LagPage : UserControl, IServerTab
         var known = vm.IsRunning && vm.MsptHistory.Count > 0;
         var behind = known && ms > 50;
         _title.Text = !vm.IsRunning ? "The server isn't running" : behind ? "The server is falling behind" : vm.LagAt != null ? "The server is keeping up again" : "Nothing is slowing the server";
-        _sub.Text = !vm.IsRunning ? "Start it to see how hard it works." : vm.LagAt is { } at ? $"It last fell behind at {at:t}." : "It hasn't fallen behind since it started.";
+        _sub.Text = !vm.IsRunning ? "" : vm.LagAt is { } at ? $"It last fell behind at {at:t}." : "No slowdowns since it started.";
 
         var key = $"{vm.IsRunning} {known} {ms} {vm.LagAt} {vm.LagReport} {vm.LagStatus} {vm.CheckingLag} {string.Join(',', vm.WaitingForRestart)}";
         if (key == _shown) return;
@@ -358,11 +358,11 @@ class LagPage : UserControl, IServerTab
         var words = new StackPanel { Spacing = 4, Children =
         {
             Look.Text(known ? $"One tick takes {ms:0.#} ms" : vm.IsRunning ? "Measuring" : "No numbers yet", 24),
-            Look.Text(known ? behind ? "It should take less than 50 ms, so players notice lag." : "It can take up to 50 ms before players notice lag."
-                : vm.IsRunning ? "The first numbers take about 10 seconds. Minecraft versions before 1.20.3 can't report them." : "They show here while the server runs."),
+            Look.Text(known ? behind ? "Over 50 ms, so players notice lag." : "Under 50 ms is smooth."
+                : vm.IsRunning ? "First numbers take about 10 seconds. Needs Minecraft 1.20.3+." : ""),
         } };
         if (vm.IsRunning) AddCause(words, vm);
-        var foot = Look.Text("The last 10 minutes. The dashed line is 50 ms.");
+        var foot = Look.Text("Last 10 minutes. Dashed line: 50 ms.");
         DockPanel.SetDock(words, Dock.Top);
         DockPanel.SetDock(foot, Dock.Bottom);
         // The card scrolls in a small window, and the graph fills what's left in a tall one.
@@ -379,8 +379,8 @@ class LagPage : UserControl, IServerTab
         var props = PropertiesFile.Load(Path.Combine(vm.Folder, "server.properties"));
         string Prop(string k, string or) => props.LastOrDefault(p => p.Key == k).Value is { Length: > 0 } v ? v : or;
         void Setting(string icon, string name, string under, string find) => _side.Children.Add(Look.Row(icon, name, under, Ui.Btn("Change", () => MainWindow.Open!.Go(Biome.Settings, find))));
-        Setting("globe", $"View distance is {Prop("view-distance", "10")} chunks", "Less land to send to each player", "View distance");
-        Setting("clock", $"Simulation distance is {Prop("simulation-distance", "10")} chunks", "Fewer animals and crops kept busy", "Simulation distance");
+        Setting("globe", $"View distance is {Prop("view-distance", "10")} chunks", "Less land to send", "View distance");
+        Setting("clock", $"Simulation distance is {Prop("simulation-distance", "10")} chunks", "Fewer mobs and crops active", "Simulation distance");
         if (vm.UsesJava) Setting("bolt", $"Memory is {vm.MemoryText}", vm.IsActive ? $"{vm.RamGb:0.0} GB in use now" : "More helps with many players or mods", "Memory");
         if (known)
         {
@@ -393,7 +393,7 @@ class LagPage : UserControl, IServerTab
     void AddCause(StackPanel to, ServerViewModel vm)
     {
         void Add(Control c) { c.Margin = new Thickness(0, 8, 0, 0); c.HorizontalAlignment = HorizontalAlignment.Left; to.Children.Add(c); }
-        if (vm.Entry.Type == ServerType.Calcite) { Add(Look.Text("Calcite can't record what it spends its time on, so the cause can't be named. The settings on the right are the ones that help.")); return; }
+        if (vm.Entry.Type == ServerType.Calcite) { Add(Look.Text("Calcite can't report a cause. The settings on the right still help.")); return; }
 
         if (vm.LagReport is { } r)
         {
@@ -403,7 +403,7 @@ class LagPage : UserControl, IServerTab
             int Prop(string k) => int.TryParse(props.LastOrDefault(p => p.Key == k).Value, out var v) ? v : 10;
             var fix = LagProfile.Fix(r.Main, Prop("view-distance"), Prop("simulation-distance"));
             if (vm.WaitingForRestart.Overlaps(["view-distance", "simulation-distance"]))
-                Add(Look.Text("Changed. It counts once you restart the server."));
+                Add(Look.Text("Applies after a restart."));
             else
             {
                 Add(Look.Text(LagProfile.Advice(r.Main)));

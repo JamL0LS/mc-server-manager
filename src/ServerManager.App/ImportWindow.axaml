@@ -4,9 +4,9 @@
         Title="Import server" Width="560" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner">
   <StackPanel Margin="20" Spacing="12">
-    <TextBlock Classes="h1" Text="Import an existing server" />
+    <TextBlock Classes="h1" Text="Import a server" />
     <TextBlock Classes="muted" TextWrapping="Wrap"
-               Text="Pick a server folder you already have. Its files stay where they are and aren't changed by importing." />
+               Text="Importing doesn't move or change its files." />
 
     <Grid ColumnDefinitions="*,Auto">
       <TextBox x:Name="FolderBox" IsReadOnly="True" Watermark="No folder chosen" />
