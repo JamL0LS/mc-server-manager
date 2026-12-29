@@ -95,6 +95,7 @@ public class ShareTab : UserControl, IServerTab
             Ui.Btn(e.DiscordWebhook == "" && !e.HasDiscordBot ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
         _right.Children.Add(Node("search", "In the server list", Look.Text("The picture and text friends see in Minecraft."), Ui.Btn("Change how it looks", () => _ = LookWindow())));
         var pack = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "resource-pack").Value ?? "";
+        if (!e.IsHub) // the hub brings its own pack
         _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None. Players see the normal game." : "Players get it when they join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", async () => { await WorldTools.ResourcePack(Ui.Owner(this), vm); Load(vm); }),
             Ui.Btn("More pack settings", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
         ShowPipes();

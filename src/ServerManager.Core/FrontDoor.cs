@@ -286,7 +286,7 @@ public sealed class FrontDoor(Func<Knock, Task<Answer?>> decide, Func<string, Se
         }
         var line = Encoding.ASCII.GetString([.. head]).Split('\r')[0].Split(' ');
         var file = line.Length == 3 ? download?.Invoke(line[1]) : null;
-        using var slow = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var slow = new CancellationTokenSource(TimeSpan.FromMinutes(10)); // a 250 MB pack over a slow line
         if (file == null || !File.Exists(file)) { await to.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), slow.Token); return; }
         await using var body = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         await to.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {body.Length}\r\nContent-Disposition: attachment\r\nConnection: close\r\n\r\n"), slow.Token);

@@ -61,9 +61,6 @@ public class AppSettings
     /// <summary>Offer nightly builds. Null until chosen: a nightly copy stays on them.</summary>
     public bool? Nightly { get; set; }
 
-    /// <summary>Where players download hosted resource packs from.</summary>
-    public int PackPort { get; set; } = 8765;
-
     /// <summary>Id of the server that gets people who type just the shared address.</summary>
     public string DoorDefault { get; set; } = "";
 

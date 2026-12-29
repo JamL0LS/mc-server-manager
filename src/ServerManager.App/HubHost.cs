@@ -34,7 +34,7 @@ public partial class MainViewModel
     static string? Download(string path)
     {
         if (Regex.IsMatch(path, "^/mcsm/[0-9a-f]{40}\\.zip$")) return System.IO.Path.Combine(Core.Hub.Folder, "pack.zip");
-        return Regex.Match(path, "^/mcsm/([0-9a-f]{32})\\.mrpack$") is { Success: true } m ? System.IO.Path.Combine(Core.Hub.Folder, m.Groups[1].Value + ".mrpack") : null;
+        return Regex.Match(path, "^/mcsm/([0-9a-f]{32})\\.mrpack$") is { Success: true } m ? System.IO.Path.Combine(Core.Hub.Folder, m.Groups[1].Value + ".mrpack") : PackHost.Find(path);
     }
 
     void Watch(ServerViewModel s) => s.Process.Output += line =>

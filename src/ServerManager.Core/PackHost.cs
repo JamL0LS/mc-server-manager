@@ -5,76 +5,86 @@ using System.Security.Cryptography;
 namespace ServerManager.Core;
 
 /// <summary>
-/// Serves a server's resource pack to players while the app is open. Only the chosen packs can be fetched:
-/// an address either matches one exactly or gets "not found".
+/// Gets a server's resource pack to players. A pack Modrinth has is downloaded from there; any other is sent by the app
+/// through the front door, so no second port is opened. Only chosen packs can be fetched.
 /// </summary>
 public static class PackHost
 {
     const long MaxBytes = 250L * 1024 * 1024; // the game refuses bigger packs
     static readonly ConcurrentDictionary<string, string> Packs = new();
-    static MiniHttp? _http;
 
     static string CopyPath(ServerEntry e) => Path.Combine(e.Folder, "resource-pack-host.zip");
     static string Props(ServerEntry e) => Path.Combine(e.Folder, "server.properties");
     static string Prop(ServerEntry e, string key) => PropertiesFile.Load(Props(e)).LastOrDefault(p => p.Key == key).Value ?? "";
-    static string Sha1(string file) { using var f = File.OpenRead(file); return Convert.ToHexString(SHA1.HashData(f)).ToLowerInvariant(); }
+    static void Point(ServerEntry e, string url, string sha1) =>
+        PropertiesFile.Save(Props(e), new Dictionary<string, string> { ["resource-pack"] = url, ["resource-pack-sha1"] = sha1 });
 
     /// <summary>True when this server's settings point at the copy the app holds.</summary>
     public static bool IsHosting(ServerEntry e) =>
         File.Exists(CopyPath(e)) && Prop(e, "resource-pack").EndsWith($"/pack/{Prop(e, "resource-pack-sha1")}.zip");
 
-    public static string Url(string host, int port, string sha1)
+    public static string Url(string host, string sha1)
     {
-        // A saved domain may carry the game's port; the pack has its own.
+        // A saved domain may carry a port; the front door is always on 25565.
         if (host.Count(c => c == ':') == 1) host = host.Split(':')[0];
         else if (host.Contains(':')) host = $"[{host}]";
-        return $"http://{host}:{port}/pack/{sha1}.zip";
+        return $"http://{host}:{DoorRules.Port}/pack/{sha1}.zip";
     }
 
-    /// <summary>Copies the pack into the server folder and points server.properties at it.</summary>
-    public static void Set(ServerEntry e, string zipPath, string host, int port)
+    /// <summary>The pack's SHA-1. Throws if Minecraft wouldn't accept the file as a pack.</summary>
+    public static string Check(string zipPath)
     {
         if (new FileInfo(zipPath).Length > MaxBytes) throw new InvalidDataException("Minecraft only accepts resource packs up to 250 MB.");
         using (var zip = ZipFile.OpenRead(zipPath))
             if (zip.GetEntry("pack.mcmeta") == null)
                 throw new InvalidDataException("That zip has no pack.mcmeta at its top, so it isn't a resource pack.");
-        Start(port);
+        using var f = File.OpenRead(zipPath);
+        return Convert.ToHexString(SHA1.HashData(f)).ToLowerInvariant();
+    }
+
+    /// <summary>Copies the pack into the server folder and points server.properties at the app's front door.</summary>
+    public static void Set(ServerEntry e, string zipPath, string host)
+    {
+        var sha = Check(zipPath);
         File.Copy(zipPath, CopyPath(e) + ".tmp", true);
         File.Move(CopyPath(e) + ".tmp", CopyPath(e), true);
-        var sha = Sha1(CopyPath(e));
-        PropertiesFile.Save(Props(e), new Dictionary<string, string> { ["resource-pack"] = Url(host, port, sha), ["resource-pack-sha1"] = sha });
+        Point(e, Url(host, sha), sha);
+        Forget(e);
         Packs[$"/pack/{sha}.zip"] = CopyPath(e);
     }
 
-    /// <summary>Serves this server's pack again, e.g. after the app starts.</summary>
-    public static void Register(ServerEntry e, int port)
+    /// <summary>Players download it from somewhere else, so the app keeps no copy.</summary>
+    public static void SetLink(ServerEntry e, string url, string sha1)
     {
-        if (!IsHosting(e)) return;
-        Start(port);
-        Packs[$"/pack/{Prop(e, "resource-pack-sha1")}.zip"] = CopyPath(e);
+        Point(e, url, sha1);
+        Forget(e);
+        File.Delete(CopyPath(e));
     }
 
-    /// <summary>Rewrites the address, because a home's public IP changes now and then.</summary>
-    public static void Readdress(ServerEntry e, string host, int port)
+    /// <summary>Serves this server's pack again, e.g. after the app starts.</summary>
+    public static void Register(ServerEntry e)
     {
-        if (IsHosting(e)) PropertiesFile.Save(Props(e), new Dictionary<string, string> { ["resource-pack"] = Url(host, port, Prop(e, "resource-pack-sha1")) });
+        if (IsHosting(e)) Packs[$"/pack/{Prop(e, "resource-pack-sha1")}.zip"] = CopyPath(e);
+    }
+
+    /// <summary>The file behind an address asked of the front door, or null.</summary>
+    public static string? Find(string path) => Packs.GetValueOrDefault(path);
+
+    /// <summary>Rewrites the address, because a home's public IP changes now and then.</summary>
+    public static void Readdress(ServerEntry e, string host)
+    {
+        if (IsHosting(e)) Point(e, Url(host, Prop(e, "resource-pack-sha1")), Prop(e, "resource-pack-sha1"));
     }
 
     public static void Remove(ServerEntry e)
     {
-        if (IsHosting(e)) PropertiesFile.Save(Props(e), new Dictionary<string, string> { ["resource-pack"] = "", ["resource-pack-sha1"] = "" });
-        foreach (var p in Packs.Where(p => p.Value == CopyPath(e)).ToList()) Packs.TryRemove(p.Key, out _);
+        if (IsHosting(e)) Point(e, "", "");
+        Forget(e);
         File.Delete(CopyPath(e));
     }
 
-    static void Start(int port)
+    static void Forget(ServerEntry e)
     {
-        if (_http?.Port == port) return;
-        var next = new MiniHttp(port, r => Task.FromResult(
-            r.Method is "GET" or "HEAD" && Packs.TryGetValue(r.Path, out var file) && File.Exists(file)
-                ? new HttpResp(200, "application/zip", "", File: file)
-                : HttpResp.Text(404, "Not found")));
-        _http?.Dispose();
-        _http = next;
+        foreach (var p in Packs.Where(p => p.Value == CopyPath(e)).ToList()) Packs.TryRemove(p.Key, out _);
     }
 }
