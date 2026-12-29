@@ -52,9 +52,27 @@ public class AppSettings
     public string GameFolder { get; set; } = "";
     /// <summary>Blurred, Scenery, Block wall or Plain.</summary>
     public string Background { get; set; } = "Blurred";
+    /// <summary>Closing the window keeps the app by the clock while servers run.</summary>
+    public bool Tray { get; set; } = true;
+    /// <summary>Everything, Problems only or Off.</summary>
+    public string Notifications { get; set; } = "Everything";
+    /// <summary>Servers run at a lower priority, so a game on the same PC comes first.</summary>
+    public bool GamingMode { get; set; }
+
+    /// <summary>Where players download hosted resource packs from.</summary>
+    public int PackPort { get; set; } = 8765;
 
     /// <summary>Id of the server that gets people who type just the shared address.</summary>
     public string DoorDefault { get; set; } = "";
+
+    /// <summary>Set once the user turns on the 3D map, which needs them to accept Mojang's EULA.</summary>
+    public bool Map3dAccepted { get; set; }
+
+    /// <summary>One-click commands on the Console page, the same for every server.</summary>
+    public List<CommandButton> CommandButtons { get; set; } =
+    [
+        new("Make it day", "time set 1000"), new("Clear weather", "weather clear"), new("Save now", "save-all"), new("Who's on", "list"),
+    ];
 
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
@@ -72,6 +90,8 @@ public class AppSettings
         File.WriteAllText(FilePath, JsonSerializer.Serialize(this, RegistryJson.Default.AppSettings));
     }
 }
+
+public record CommandButton(string Name, string Command);
 
 public static class ServerRegistry
 {

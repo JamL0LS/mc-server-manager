@@ -1,16 +1,14 @@
-# Test report, Paper and Bedrock
+# Test report (0.8.1)
 
-`dotnet test`: 84 passed, 0 failed. `dotnet build src/ServerManager.App`: 0 errors.
-Screens were drawn headlessly with the built-in look.
+`dotnet test`: 81 passed, 0 failed. `dotnet build src/ServerManager.App`: 0 warnings.
+Checks: manual and reset backups survive (yes), restore gives back the same region files (yes), used/nearby/spawn/unreadable chunks kept (yes).
+The window and a full trim were run headless on a made-up world.
 
-## Not tested
-This cloud machine can't reach PaperMC, Modrinth or GeyserMC, so nothing was downloaded or started.
-The download code follows their published answers. The Plugins scene with Minecraft's own textures was not drawn.
+Not tested: Windows, a world made by Minecraft itself, the running-server lock check.
+`InhabitedTime` is the name the Minecraft wiki gives; if 26.4 names it otherwise, trim finds nothing to remove.
 
 ## Try on a PC, with a new test server
-1. New server > Paper. Does it download, start and show "Done"?
-2. Plugins > Browse Modrinth. Install Chunky. After a restart, is it on?
-3. Join from Java. Do Players and Today show you?
-4. Stop. Connect > Set up Bedrock. Start. Join from a phone on the same Wi-Fi, port 19132.
-5. With the whitelist on, try to join from the phone, then press Let in.
-6. With Minecraft textures on, open Plugins. Does the trial chamber look right?
+1. Start it, join, walk far out in one direction, stay a few minutes by your house, stop.
+2. World > Disk space > Check what would go. It should offer some chunks.
+3. Trim it, start, join: your house is unchanged and far land is fresh.
+4. Stop, then World > Use on the "Before a trim" backup: the old far land is back.

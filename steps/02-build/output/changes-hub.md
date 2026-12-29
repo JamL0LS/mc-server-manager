@@ -1,4 +1,4 @@
-# Hub world, first version (v0.9.2)
+# Hub world, first version (v0.9.3)
 
 - **Hub page** (house button, opens with the app once a hub exists): Create a hub; drag servers onto 8 spots; drag portals between spots; title, colours, title picture; Publish; Previous layout (10 kept).
 - **Hub server**: Paper with ViaVersion, ViaBackwards and ViaRewind, flat world with a stone plaza, default on the one address.

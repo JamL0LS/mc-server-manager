@@ -90,6 +90,7 @@ class ConsoleView : UserControl, IServerTab, IPick
     readonly LogView _log = new();
     readonly TextBlock _name = new(), _showing = new(), _up = Ui.Muted(""), _found = Look.Text("");
     readonly Border _foundBox;
+    readonly WrapPanel _commands = new() { Margin = new Thickness(8, 4) };
     readonly Button _find, _clear;
     readonly ListBox _files = new() { Background = Brushes.Transparent };
     readonly Dictionary<string, (Meter Bar, TextBlock Text)> _meters = [];
@@ -105,7 +106,9 @@ class ConsoleView : UserControl, IServerTab, IPick
         var tools = Ui.Row(_find, _clear);
         (tools.HorizontalAlignment, tools.VerticalAlignment, tools.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(8));
         DockPanel.SetDock(_foundBox, Dock.Top);
-        var console = Pane(_name, _showing, new DockPanel { Children = { _foundBox, new Panel { Children = { _log, tools } } } }, lit: true);
+        DockPanel.SetDock(_commands, Dock.Bottom);
+        var console = Pane(_name, _showing, new DockPanel { Children = { _foundBox, _commands, new Panel { Children = { _log, tools } } } }, lit: true);
+        ShowCommands();
 
         var load = new StackPanel { Spacing = 10, Margin = new Thickness(12) };
         foreach (var (key, color) in new[] { ("ticks", "#3FD8C6"), ("tick", "#3FD8C6"), ("cpu", "#3FD8C6"), ("memory", "#7FB8F0"), ("disk", "#E8C45A") })
@@ -142,6 +145,50 @@ class ConsoleView : UserControl, IServerTab, IPick
         return new Border { BorderThickness = new Thickness(1), Child = new DockPanel { Children = { top, body } } }.Paint(Border.BorderBrushProperty, lit ? "Acc" : "Line");
     }
 
+    void ShowCommands()
+    {
+        _commands.Children.Clear();
+        foreach (var c in AppSettings.Current.CommandButtons)
+        {
+            var b = Ui.Btn(c.Name, () => _vm?.Process.Send(c.Command));
+            b.Margin = new Thickness(0, 4, 6, 0);
+            b.IsEnabled = _vm?.IsRunning == true;
+            ToolTip.SetTip(b, "/" + c.Command);
+            _commands.Children.Add(b);
+        }
+        var edit = Ui.Btn("Edit buttons", () => _ = EditCommands());
+        edit.Classes.Add("flat");
+        edit.Margin = new Thickness(0, 4, 0, 0);
+        _commands.Children.Add(edit);
+    }
+
+    async Task EditCommands()
+    {
+        var list = AppSettings.Current.CommandButtons;
+        var rows = new StackPanel { Spacing = 8 };
+        var name = new TextBox { Watermark = "Button name" };
+        var command = new TextBox { Watermark = "Command, like time set 1000" };
+        var error = Ui.Muted("");
+        void Save() { AppSettings.Current.Save(); ShowCommands(); Rows(); }
+        void Rows()
+        {
+            rows.Children.Clear();
+            foreach (var c in list.ToList())
+                rows.Children.Add(Look.Row("term", c.Name, "/" + c.Command, Look.Small("x", $"Remove {c.Name}", () => { list.Remove(c); Save(); })));
+        }
+        Rows();
+        var add = Ui.Btn("Add button", () =>
+        {
+            var (n, c) = ((name.Text ?? "").Trim(), (command.Text ?? "").Trim().TrimStart('/'));
+            if (n == "" || c == "" || c.Contains('\n')) { error.Text = "Type a name and one command."; return; }
+            list.Add(new(n, c));
+            (name.Text, command.Text, error.Text) = ("", "", "");
+            Save();
+        }, true);
+        var all = new StackPanel { Spacing = 10, Children = { Look.Title("Command buttons"), rows, name, command, add, error } };
+        await Win.Make("Command buttons", 520, new ScrollViewer { Content = all }).ShowDialog(Ui.Owner(this));
+    }
+
     public void Load(ServerViewModel vm)
     {
         if (_vm != vm)
@@ -149,6 +196,7 @@ class ConsoleView : UserControl, IServerTab, IPick
             if (_vm != null) _vm.PropertyChanged -= Changed;
             _vm = vm;
             vm.PropertyChanged += Changed;
+            ShowCommands();
             _file = "";
             Open(LiveName);
         }
@@ -210,6 +258,7 @@ class ConsoleView : UserControl, IServerTab, IPick
     void Changed(object? s, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ServerViewModel.UsageText) or nameof(ServerViewModel.TpsText) or nameof(ServerViewModel.StatusText)) ShowLoad();
+        if (e.PropertyName == nameof(ServerViewModel.StatusText)) ShowCommands();
     }
 
     void ShowLoad()
@@ -287,7 +336,8 @@ class LagPage : UserControl, IServerTab
 
     void Changed(object? s, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ServerViewModel.TpsText) or nameof(ServerViewModel.LagWarning) or nameof(ServerViewModel.StatusText)) Show();
+        if (e.PropertyName is nameof(ServerViewModel.TpsText) or nameof(ServerViewModel.LagWarning) or nameof(ServerViewModel.StatusText)
+            or nameof(ServerViewModel.LagReport) or nameof(ServerViewModel.LagStatus) or nameof(ServerViewModel.CheckingLag)) Show();
     }
 
     void Show()
@@ -299,11 +349,11 @@ class LagPage : UserControl, IServerTab
         _title.Text = !vm.IsRunning ? "The server isn't running" : behind ? "The server is falling behind" : vm.LagAt != null ? "The server is keeping up again" : "Nothing is slowing the server";
         _sub.Text = !vm.IsRunning ? "Start it to see how hard it works." : vm.LagAt is { } at ? $"It last fell behind at {at:t}." : "It hasn't fallen behind since it started.";
 
-        var key = $"{vm.IsRunning} {known} {ms} {vm.LagAt}";
+        var key = $"{vm.IsRunning} {known} {ms} {vm.LagAt} {vm.LagReport} {vm.LagStatus} {vm.CheckingLag} {string.Join(',', vm.WaitingForRestart)}";
         if (key == _shown) return;
         _shown = key;
 
-        var graph = new Sparkline { MinHeight = 120, Margin = new Thickness(0, 16), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var graph = new Sparkline { MinHeight = 60, Margin = new Thickness(0, 16), HorizontalAlignment = HorizontalAlignment.Stretch };
         graph.SetSource(vm.MsptHistory);
         var words = new StackPanel { Spacing = 4, Children =
         {
@@ -311,10 +361,15 @@ class LagPage : UserControl, IServerTab
             Look.Text(known ? behind ? "It should take less than 50 ms, so players notice lag." : "It can take up to 50 ms before players notice lag."
                 : vm.IsRunning ? "The first numbers take about 10 seconds. Minecraft versions before 1.20.3 can't report them." : "They show here while the server runs."),
         } };
+        if (vm.IsRunning) AddCause(words, vm);
         var foot = Look.Text("The last 10 minutes. The dashed line is 50 ms.");
         DockPanel.SetDock(words, Dock.Top);
         DockPanel.SetDock(foot, Dock.Bottom);
-        var card = new Border { Padding = new Thickness(20), Child = new DockPanel { Children = { words, foot, graph } } };
+        // The card scrolls in a small window, and the graph fills what's left in a tall one.
+        var inside = new DockPanel { Margin = new Thickness(0, 0, 10, 0), Children = { words, foot, graph } };
+        var scroll = new ScrollViewer { Content = inside };
+        scroll.SizeChanged += (_, e) => inside.MinHeight = e.NewSize.Height;
+        var card = new Border { Padding = new Thickness(20), Child = scroll };
         _main.Child = behind ? Look.Scope(Hot, card) : card;
         _main.Paint(Border.BackgroundProperty, "Card");
         if (behind) _main.Background = new SolidColorBrush(Color.Parse(Hot.Bg));
@@ -332,5 +387,41 @@ class LagPage : UserControl, IServerTab
             var slow = vm.MsptHistory.Count(v => v > 50);
             _side.Children.Add(Look.Row(slow == 0 ? "check" : "warn", slow == 0 ? "Every check was fine" : $"{slow} of the last {vm.MsptHistory.Count} checks were slow", $"{Math.Min(20, 1000 / Math.Max(ms, .01)):0.0} of 20 ticks a second right now"));
         }
+    }
+
+    /// <summary>One main cause in plain words, one button that eases it, and the smaller jobs by name.</summary>
+    void AddCause(StackPanel to, ServerViewModel vm)
+    {
+        void Add(Control c) { c.Margin = new Thickness(0, 8, 0, 0); c.HorizontalAlignment = HorizontalAlignment.Left; to.Children.Add(c); }
+        if (vm.Entry.Type == ServerType.Calcite) { Add(Look.Text("Calcite can't record what it spends its time on, so the cause can't be named. The settings on the right are the ones that help.")); return; }
+
+        if (vm.LagReport is { } r)
+        {
+            Add(Look.Text(LagProfile.Title(r.Main, r.Worst), 24));
+            var file = Path.Combine(vm.Folder, "server.properties");
+            var props = PropertiesFile.Load(file);
+            int Prop(string k) => int.TryParse(props.LastOrDefault(p => p.Key == k).Value, out var v) ? v : 10;
+            var fix = LagProfile.Fix(r.Main, Prop("view-distance"), Prop("simulation-distance"));
+            if (vm.WaitingForRestart.Overlaps(["view-distance", "simulation-distance"]))
+                Add(Look.Text("Changed. It counts once you restart the server."));
+            else
+            {
+                Add(Look.Text(LagProfile.Advice(r.Main)));
+                if (fix is var (key, value))
+                    Add(Ui.Btn($"Set {key.Replace('-', ' ')} to {value}", () =>
+                    {
+                        PropertiesFile.Save(file, new Dictionary<string, string> { [key] = value.ToString() });
+                        vm.WaitingForRestart.Add(key);
+                        Show();
+                    }, true));
+                else if (r.Main == LagCause.Commands)
+                    Add(Ui.Btn("Open datapacks", () => MainWindow.Open!.Go(Biome.Mods, "Datapacks"), true));
+            }
+            if (r.Also.Count > 0) Add(Look.Text($"These add a little: {string.Join(", ", r.Also.Select(LagProfile.Short))}."));
+        }
+        if (vm.LagStatus != "") Add(Look.Text(vm.LagStatus));
+        var find = Ui.Btn(vm.LagReport == null ? "Find the cause" : "Check again", () => _ = vm.FindLag(), vm.LagReport == null);
+        find.IsEnabled = !vm.CheckingLag;
+        Add(find);
     }
 }

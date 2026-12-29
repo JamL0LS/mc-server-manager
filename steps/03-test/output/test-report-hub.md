@@ -1,4 +1,4 @@
-# Test report: hub world (v0.9.2)
+# Test report: hub world (v0.9.3)
 
 `dotnet test`: 96 passed, 0 failed. Hub page checked in headless screenshots on Linux, including a drag between spots and Publish.
 

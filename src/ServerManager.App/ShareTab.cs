@@ -91,11 +91,12 @@ public class ShareTab : UserControl, IServerTab
         _right.Children.Clear();
         _right.Children.Add(Node("home", "One address", Look.Text(DoorText(vm)),
             Ui.Btn(e.DoorName == "" ? "Set up" : "Change", () => _ = OneAddress())));
-        _right.Children.Add(Node("chat", "Discord", Look.Text(e.DiscordWebhook == "" ? "Can tell a channel when the server starts, stops or crashes." : e.DiscordJoins ? "Tells your channel about starts, stops, crashes and who joins." : "Tells your channel about starts, stops and crashes."),
-            Ui.Btn(e.DiscordWebhook == "" ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
+        _right.Children.Add(Node("chat", "Discord", Look.Text(e.HasDiscordBot && e.DiscordChat ? "Chat goes both ways between the game and your channel." : e.DiscordWebhook == "" && !e.HasDiscordBot ? "Can tell a channel when the server starts, stops or crashes." : e.DiscordJoins ? "Tells your channel about starts, stops, crashes and who joins." : "Tells your channel about starts, stops and crashes."),
+            Ui.Btn(e.DiscordWebhook == "" && !e.HasDiscordBot ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
         _right.Children.Add(Node("search", "In the server list", Look.Text("The picture and text friends see in Minecraft."), Ui.Btn("Change how it looks", () => _ = LookWindow())));
         var pack = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "resource-pack").Value ?? "";
-        _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None. Players see the normal game." : "Players get it when they join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
+        _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None. Players see the normal game." : "Players get it when they join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", async () => { await WorldTools.ResourcePack(Ui.Owner(this), vm); Load(vm); }),
+            Ui.Btn("More pack settings", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
         ShowPipes();
     }
 
@@ -167,7 +168,7 @@ public class ShareTab : UserControl, IServerTab
     {
         var stack = new StackPanel { Spacing = 12 };
         DiscordSection(stack, _vm!);
-        await Win.Small("Discord", stack, 580).ShowDialog(Ui.Owner(this));
+        await Win.Make("Discord", 580, new ScrollViewer { Content = stack }).ShowDialog(Ui.Owner(this));
         Load(_vm!);
     }
 
@@ -438,6 +439,39 @@ public class ShareTab : UserControl, IServerTab
             }, true),
             Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
             status));
+
+        stack.Children.Add(Ui.Heading("Chat between the game and Discord"));
+        stack.Children.Add(Ui.Muted("This needs your own free Discord bot:\n1. Open the developer portal below and press New Application.\n2. Bot tab: press Reset Token and copy it. Turn on Message Content Intent and save.\n3. OAuth2 tab: under URL Generator tick bot, then View Channels, Send Messages and Read Message History. Open the link and add the bot to your Discord server.\n4. In Discord: Settings → Advanced → Developer Mode. Then right-click the channel → Copy Channel ID."));
+        stack.Children.Add(new HyperlinkButton { Content = "Discord developer portal", NavigateUri = new Uri("https://discord.com/developers/applications"), Padding = new Thickness(0) });
+        var token = new TextBox { Text = e.DiscordBotToken, Watermark = "Bot token (keep it secret)", PasswordChar = '•', Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var channel = new TextBox { Text = e.DiscordChannel, Watermark = "Channel ID", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
+        var chat = new CheckBox { Content = "Pass chat between the game and this channel", IsChecked = e.DiscordChat || !e.HasDiscordBot };
+        var said = Ui.Muted("");
+        bool Store()
+        {
+            var (t, c) = ((token.Text ?? "").Trim(), (channel.Text ?? "").Trim());
+            if (t == "" && c == "") { (e.DiscordBotToken, e.DiscordChannel, e.DiscordChat) = ("", "", false); vm.SaveEntry(); said.Text = "Bot removed."; return false; }
+            if (!DiscordChat.IsToken(t)) { said.Text = "That doesn't look like a bot token."; return false; }
+            if (!DiscordChat.IsChannelId(c)) { said.Text = "A channel ID is a long number."; return false; }
+            (e.DiscordBotToken, e.DiscordChannel, e.DiscordChat) = (t, c, chat.IsChecked == true);
+            vm.SaveEntry();
+            said.Text = "Saved.";
+            return true;
+        }
+        stack.Children.Add(token);
+        stack.Children.Add(channel);
+        stack.Children.Add(chat);
+        stack.Children.Add(Ui.Row(
+            Ui.Btn("Save bot", () => Store(), true),
+            Ui.Btn("Test bot", async () =>
+            {
+                if (!Store()) return;
+                said.Text = "Sending...";
+                var problem = await DiscordChat.Tell(e, $"👋 Test from **{e.Name}**");
+                said.Text = problem == "" ? "Sent. Check your Discord channel." : problem;
+            })));
+        stack.Children.Add(said);
+        stack.Children.Add(Ui.Muted("With the bot set up, it sends the server notices too. The token is saved on this PC only, unencrypted."));
     }
 }
 

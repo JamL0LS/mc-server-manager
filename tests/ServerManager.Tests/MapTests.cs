@@ -112,3 +112,28 @@ public class NatPmpTests
         await serve;
     }
 }
+
+public class BlueMapTests
+{
+    [Fact]
+    public void ConfigStaysOnThisPcAndListsOnlyDimensionsThatExist()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        var e = new ServerEntry { Folder = Path.Combine(root, "server"), McVersion = "26.4.1", Type = ServerType.Vanilla };
+        Directory.CreateDirectory(Path.Combine(e.Folder, "world", "dimensions", "minecraft", "the_nether"));
+        var dir = Path.Combine(root, "map");
+
+        BlueMap.WriteConfig(e, dir, Path.Combine(root, "data"), 1234);
+
+        Assert.Contains("ip: \"127.0.0.1\"", File.ReadAllText(Path.Combine(dir, "webserver.conf")));
+        Assert.Contains("metrics: false", File.ReadAllText(Path.Combine(dir, "core.conf")));
+        Assert.Equal(["nether.conf", "overworld.conf"], Directory.GetFiles(Path.Combine(dir, "maps")).Select(Path.GetFileName).Order());
+        Assert.Contains("26.4.1", BlueMap.Args(e));
+        Assert.DoesNotContain("-n", BlueMap.Args(e));
+        // Paper before 26.1: the Nether sits in world_nether beside the world.
+        Directory.CreateDirectory(Path.Combine(e.Folder, "world_nether", "DIM-1"));
+        BlueMap.WriteConfig(e, dir, Path.Combine(root, "data"), 1234);
+        Assert.Contains("world_nether\"", File.ReadAllText(Path.Combine(dir, "maps", "nether.conf")));
+        Directory.Delete(root, true);
+    }
+}

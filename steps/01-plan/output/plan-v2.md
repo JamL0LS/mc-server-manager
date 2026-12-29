@@ -1,19 +1,20 @@
-# Paper, plugins and Bedrock crossplay: plan
+# Plan: backup cleanup, disk space view, world trimming
 
-Goal: create and run Paper servers, add plugins inside the app, and let Bedrock players join.
+Goal: stop a server folder filling the drive, without losing anything that can't be brought back.
 
-## Changes
-- `Core/Installers.cs`, `Models.cs`, `Detector.cs`, `Launch.cs`, `Http.cs`: Paper as a server type, downloaded from PaperMC and checked by SHA-256.
-- `Core/Modrinth.cs`, `ServerFiles.cs`, `Updater.cs`: the plugin browser, the plugins folder, plugin version changes.
-- `Core/Crossplay.cs` (new): Geyser, Floodgate and ViaVersion.
-- `Core/Monitoring.cs`, `Worlds.cs`: Bedrock player names (a dot first) and Paper's separate Nether and End folders.
-- `App/`: a Plugins page (trial chamber look) kept apart from Mods, a Bedrock box on Connect, Paper in New server and Import.
+## Files
+- Core: `Models.cs` (KeepBackups), `Updater.cs` (Backups.Prune), new `DiskSpace.cs` and `Trim.cs`
+- App: new `DiskWindow.cs`; one button in `WorldsTab.cs`; `ViewModels.cs` (prune after a backup, no start while a job runs); `EventsPage.cs` text
+- Tests: new `TrimTests.cs`
 
-## Could break existing servers
-- A folder imported from now on that holds Paper is read as Paper, not as a custom jar. Servers already in the list don't change.
+## Could break for existing servers
+- Old "before update" and "before restore" backups past the newest 10 are now deleted too.
+- Trimming removes land. A full backup comes first and is checked before anything changes.
 
 ## Check
-- Do the tests pass? Does a new Paper server start? Does a plugin install and load? Can a phone join?
+- Do manual and reset backups survive cleanup?
+- Does restoring the before-trim backup give back the same region files?
+- Are used, nearby, spawn and unreadable chunks kept?
 
 ## Left out
-- Hangar (Paper's own plugin site), a Bedrock port picker, the hub, the other picks.
+Deleting single worlds, automatic trimming on a schedule, reading claim or force-load data.

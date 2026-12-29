@@ -87,6 +87,11 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     readonly Func<IEnumerable<ServerViewModel>> _all;
     DateTime _lastPoll;
     bool _tickSupported = true;
+    DiscordChat? _chat;
+    bool _polling, _chatWarned;
+    /// <summary>The event running on this server, if any.</summary>
+    public EventRun? Event { get; private set; }
+    [ObservableProperty] private string _eventText = "";
 
     public ObservableCollection<LogLine> Lines { get; } = [];
     public ObservableCollection<double> MsptHistory { get; } = [];
@@ -99,6 +104,33 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     /// <summary>When the server last fell behind, and why it last crashed, for the Today page.</summary>
     public DateTime? LagAt { get; private set; }
     public string CrashText { get; private set; } = "";
+    /// <summary>What the last "find the cause" run found, or why it found nothing.</summary>
+    [ObservableProperty] private LagReport? _lagReport;
+    [ObservableProperty] private string _lagStatus = "";
+    public bool CheckingLag { get; private set; }
+
+    /// <summary>Records ten seconds with Minecraft's own profiler and reads the result.</summary>
+    public async Task FindLag()
+    {
+        if (CheckingLag || !IsRunning) return;
+        CheckingLag = true;
+        LagReport = null;
+        LagStatus = "Watching the server for 10 seconds...";
+        try
+        {
+            var since = DateTime.Now.AddSeconds(-1);
+            Process.Send("perf start", echo: false);
+            // The server stops by itself after 10 seconds, then writes the file.
+            for (int i = 0; i < 40 && LagReport == null && IsRunning; i++)
+            {
+                await Task.Delay(1000);
+                if (i >= 9) LagReport = LagProfile.Newest(Entry.Folder, since);
+            }
+            LagStatus = LagReport != null ? "" : IsRunning ? "The app got nothing it could read from the server. This needs Minecraft 1.17 or newer." : "The server stopped before it finished.";
+        }
+        finally { CheckingLag = false; OnPropertyChanged(nameof(CheckingLag)); }
+    }
+
     /// <summary>The latest thing worth knowing, shown in the command bar.</summary>
     [ObservableProperty] private string _lastNote = "";
     /// <summary>What the server uses now: CPU in percent, memory in GB.</summary>
@@ -133,7 +165,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
         Entry = entry;
         _save = save;
         _all = all;
-        Process = new ServerProcess(entry);
+        Process = new ServerProcess(entry) { LowPriority = AppSettings.Current.GamingMode };
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
         {
@@ -150,10 +182,14 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             RestartCommand.NotifyCanExecuteChanged();
             KillCommand.NotifyCanExecuteChanged();
             SendCommand.NotifyCanExecuteChanged();
-            if (Process.State == ServerState.Running) _ = Discord.Send(Entry.DiscordWebhook, $"🟢 **{Entry.Name}** is online.");
+            // Chunks an interrupted run left force loaded would cost speed for good.
+            if (Process.State == ServerState.Running && PregenStop == null) Pregen.Release(Entry, c => Process.Send(c, echo: false));
+            if (Process.State == ServerState.Running) Tell($"🟢 **{Entry.Name}** is online.");
+            if (Process.State == ServerState.Running && Entry.EventLeftover) ClearEvent();
+            if (Process.State is ServerState.Stopping or ServerState.Stopped) { Event = null; EventText = ""; _chat = null; }
             // Geyser writes its settings on its very first start, so point it at Floodgate then and have it read them again.
             if (Process.State == ServerState.Running && Entry.Crossplay && Crossplay.UseFloodgate(Entry)) Process.Send("geyser reload");
-            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); }
+            if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); LagReport = null; LagStatus = ""; }
         });
         Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
         {
@@ -161,10 +197,11 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             var slept = _sleeping;
             (_stayOff, _sleeping) = (!slept, false);
             Refresh();
-            if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, slept ? $"💤 **{Entry.Name}** is asleep. Join to wake it." : $"🔴 **{Entry.Name}** stopped."); return; }
+            if (byUser || code == 0) { Tell(slept ? $"💤 **{Entry.Name}** is asleep. Join to wake it." : $"🔴 **{Entry.Name}** stopped."); return; }
             var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
             CrashText = $"It crashed at {DateTime.Now:t}. {r.Summary}";
-            _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
+            Tray.Notify($"{Entry.Name} crashed", r.Summary, problem: true);
+            Tell($"💥 **{Entry.Name}** crashed. {r.Summary}");
             Crashed?.Invoke(this, r);
         });
         OnlinePlayers.CollectionChanged += (_, _) => OnPropertyChanged(nameof(PlayingText));
@@ -180,6 +217,76 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
         // Batch console updates so a chatty server doesn't freeze the window.
         _flush = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (_, _) => Flush());
         _flush.Start();
+        new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => TickEvent()).Start();
+        new DispatcherTimer(TimeSpan.FromSeconds(3), DispatcherPriority.Background, (_, _) => _ = PollDiscord()).Start();
+    }
+
+    async void Tell(string message)
+    {
+        var problem = await DiscordChat.Tell(Entry, message);
+        if (problem != "" && !_chatWarned) { _chatWarned = true; Log($"Discord: {problem}"); }
+    }
+
+    async Task PollDiscord()
+    {
+        if (_polling || !IsRunning || !Entry.DiscordChat || !Entry.HasDiscordBot) return;
+        if (_chat?.Token != Entry.DiscordBotToken || _chat.Channel != Entry.DiscordChannel) (_chat, _chatWarned) = (new(Entry.DiscordBotToken, Entry.DiscordChannel), false);
+        _polling = true;
+        try
+        {
+            foreach (var m in await _chat.Poll())
+            {
+                if (m.FromBot || !IsRunning) continue;
+                if (m.Text != "") Process.Send(DiscordChat.Tellraw(m), echo: false);
+                else if (!_chatWarned) { _chatWarned = true; Log("Discord: a message arrived without its text. Turn on Message Content Intent for your bot (Share page, Discord)."); }
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (!_chatWarned) { _chatWarned = true; Log($"Discord: {ex.Message}"); }
+        }
+        finally { _polling = false; }
+    }
+
+    /// <summary>Starts an event. Returns why it can't, or "".</summary>
+    public string StartEvent(PartyEvent e, int minutes, string spot)
+    {
+        if (!IsRunning) return "Start the server first.";
+        if (Event != null) return $"{Event.Event.Name} is still running.";
+        if (OnlinePlayers.Count == 0) return "Nobody is playing.";
+        try { Event = new EventRun(e, minutes, spot, DateTime.Now, c => Process.Send(c, echo: false), () => OnlinePlayers.ToList()); }
+        catch (ArgumentException ex) { return ex.Message; }
+        Entry.EventLeftover = true;
+        _save();
+        EventText = Event.Status(DateTime.Now);
+        Log($"Event started: {e.Name}");
+        Tell($"🎉 **{e.Name}** is starting on **{Entry.Name}**!");
+        return "";
+    }
+
+    public void StopEvent()
+    {
+        Event?.Stop();
+        TickEvent();
+    }
+
+    void ClearEvent()
+    {
+        foreach (var c in PartyEvent.Cleanup) Process.Send(c, echo: false);
+        Entry.EventLeftover = false;
+        _save();
+    }
+
+    void TickEvent()
+    {
+        if (Event is not { } run || !IsRunning) return;
+        run.Tick(DateTime.Now);
+        if (!run.Done) { EventText = run.Status(DateTime.Now); return; }
+        Event = null;
+        EventText = "";
+        Entry.EventLeftover = false;
+        _save();
+        Log($"Event over: {run.Event.Name}");
     }
 
     void UpdateUsage()
@@ -222,18 +329,26 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
                 continue;
             }
             if (polling && LogParse.IsTickQueryOutput(line)) continue;
+            if (Event is { } run)
+            {
+                run.OnLine(line);
+                if (EventRun.IsNoise(LogParse.Message(line))) continue;
+            }
+            if (Entry.DiscordChat && Entry.HasDiscordBot && LogParse.Chat(line) is { } said)
+                Tell($"**{DiscordChat.Clean(said.Name)}**: {DiscordChat.Clean(said.Text)}");
             if (LogParse.IsCantKeepUp(line)) LagAt = DateTime.Now;
             if (LogParse.IsCantKeepUp(line)) LagWarning = $"⚠ Lag spike at {DateTime.Now:t}. The server fell behind.";
             if (LogParse.Joined(line) is { } j)
             {
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
                 Waiting.Remove(j);
-                if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
+                Tray.Notify(Entry.Name, $"{j} joined", problem: false);
+                if (Entry.DiscordJoins) Tell($"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
             {
                 OnlinePlayers.Remove(l);
-                if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
+                if (Entry.DiscordJoins) Tell($"⬅️ {l} left **{Entry.Name}**");
             }
             else if (LogParse.Refused(line) is { } r)
             {
@@ -269,7 +384,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     public void TickSleep(int connections, DateTime now)
     {
         if (!Entry.SleepWhenEmpty || Entry.DoorName == "") return;
-        if (!_idle.Due(Ready && !IsBusy, Math.Max(connections, OnlinePlayers.Count), Entry.SleepMinutes, now) || _sleeping) return;
+        if (!_idle.Due(Ready && !IsBusy && PregenStop == null && Event == null, Math.Max(connections, OnlinePlayers.Count), Entry.SleepMinutes, now) || _sleeping) return;
         _sleeping = true;
         Log($"Nobody has been on for {Entry.SleepMinutes} minutes, so the server is going to sleep.");
         _ = Process.Stop();
@@ -382,6 +497,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     [RelayCommand(CanExecute = nameof(IsStopped))]
     async Task Start()
     {
+        if (IsBusy) { Log($"Not started yet. Wait for this to finish: {BusyText}"); return; } // a trim or restore is changing the files
         if (!Installers.EulaAccepted(Entry.Folder))
         {
             Log("The Minecraft EULA hasn't been accepted for this server. Tick \"I accept\" in the bar above to continue.");
@@ -402,6 +518,11 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             return;
         }
         PortConflict = "";
+        if (PackHost.IsHosting(Entry) && await WorldTools.Host(Entry) is { } host) // the public IP may have changed
+        {
+            PackHost.Readdress(Entry, host, AppSettings.Current.PackPort);
+            if (Process.State != ServerState.Stopped || IsBusy) return; // changed while we looked
+        }
         _tickSupported = true;
         LagWarning = "";
         LagAt = null;
@@ -423,6 +544,47 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
 
     public string FixPortLabel => $"Use port {_suggestedPort} instead";
     partial void OnPortConflictChanged(string value) => OnPropertyChanged(nameof(FixPortLabel));
+
+    /// <summary>Set while land is being made ahead of time.</summary>
+    public CancellationTokenSource? PregenStop { get; private set; }
+    public double PregenDone { get; private set; }
+    public string PregenText { get; private set; } = "";
+
+    public async Task Pregenerate(int x, int z, int radius)
+    {
+        if (PregenStop != null || !IsRunning) return;
+        var stop = PregenStop = new CancellationTokenSource();
+        (PregenDone, PregenText) = (0, "Starting...");
+        void Send(string c) => Process.Send(c, echo: false);
+        var kept = new List<(int X, int Z)>();
+        void Hear(string line) { lock (kept) kept.AddRange(Pregen.Loaded(line)); }
+        try
+        {
+            Pregen.Release(Entry, Send);
+            // Note what is force loaded already, so it can stay that way.
+            Process.Output += Hear;
+            Send("forceload query");
+            await Task.Delay(2000, stop.Token);
+            Process.Output -= Hear;
+            var told = -1;
+            await new Pregen(Entry, Send, () => IsRunning).Run(x, z, radius, kept, new Progress<(int Done, int Total)>(p =>
+            {
+                if (PregenStop != stop) return; // reported after the end
+                PregenDone = (double)p.Done / p.Total;
+                PregenText = $"{PregenDone:P0} done ({p.Done * 256:N0} of {p.Total * 256:N0} chunks).";
+                if ((int)(PregenDone * 10) is var tenth && tenth != told) { told = tenth; Log($"Making land: {PregenText}"); }
+            }), stop.Token);
+            PregenText = "Done. The land is made.";
+        }
+        catch (OperationCanceledException) { PregenText = "Stopped. Start again to carry on."; }
+        catch (Exception ex) { PregenText = ex.Message; }
+        finally
+        {
+            Process.Output -= Hear;
+            PregenStop = null;
+            Log($"Making land: {PregenText}");
+        }
+    }
 
     readonly HashSet<ScheduledTask> _runningTasks = [];
 
@@ -454,14 +616,15 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
                 await Task.Delay(TimeSpan.FromSeconds(10));
                 await Process.Restart();
                 break;
+            case "Event" when running && PartyEvent.Find(t.Text) is { } party:
+                if (StartEvent(party, t.Minutes > 0 ? t.Minutes : party.Minutes, t.Spot) is { Length: > 0 } why) Log($"{party.Name} didn't start. {why}");
+                break;
             case "Backup":
                 BusyText = "Scheduled backup...";
                 string file;
                 try { file = await Backup("scheduled"); }
                 finally { BusyText = ""; }
                 Log($"Backup saved: {Path.GetFileName(file)}");
-                // Keep the newest 10 scheduled backups so the disk doesn't fill up.
-                foreach (var old in Directory.GetFiles(Backups.Dir(Entry), "scheduled-*.zip").OrderByDescending(f => f).Skip(10)) File.Delete(old);
                 break;
         }
     }
@@ -471,7 +634,13 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     {
         var running = Process.State == ServerState.Running;
         if (running) { Process.Send("save-off", echo: false); Process.Send("save-all flush", echo: false); await Task.Delay(TimeSpan.FromSeconds(5)); }
-        try { return await Backups.Create(Entry, label, pct: BusyProgress()); }
+        try
+        {
+            var file = await Backups.Create(Entry, label, pct: BusyProgress());
+            foreach (var old in Backups.Prune(Entry)) Log($"Removed old backup: {old}");
+            return file;
+        }
+        catch (Exception ex) { Tray.Notify($"{Entry.Name}: backup failed", ex.Message, problem: true); throw; }
         finally { if (running) Process.Send("save-on", echo: false); }
     }
 
