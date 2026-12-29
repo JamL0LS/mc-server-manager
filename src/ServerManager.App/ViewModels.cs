@@ -379,8 +379,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
     public bool Asleep => Entry.SleepWhenEmpty && Entry.DoorName != "" && IsStopped && !_stayOff;
     bool IDoorServer.Busy => IsBusy;
     // Calcite and custom jars may never print the "Done" line, so for them the port decides.
-    public bool Ready => Process.State == ServerState.Running ||
-        Process.State == ServerState.Starting && Entry.Type is ServerType.Calcite or ServerType.CustomJar && !Ports.IsFree(Ports.ServerPort(Entry));
+    public bool Ready => Process.State == ServerState.Running || Process.State == ServerState.Starting && !Process.CanCancelStart;
 
     void IDoorServer.Wake(string player)
     {
