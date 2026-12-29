@@ -102,9 +102,11 @@ static class Ui
     const string PageTag = "page";
 }
 
-/// <summary>Form for server.properties: friendly controls for common settings, text boxes for the rest.</summary>
-public class SettingsTab : UserControl, IServerTab
+/// <summary>Every setting of the server and the app. A change saves right away.</summary>
+public class SettingsTab : UserControl, IServerTab, IPick
 {
+    // On unless server.properties says otherwise, so a missing line must not look switched off.
+    static readonly string[] OnByDefault = ["pvp", "online-mode", "generate-structures", "allow-nether"];
     record Field(string Key, string Label, string Help, string[]? Choices = null, bool IsBool = false);
 
     static readonly (string Group, Field[] Fields)[] Known =
@@ -120,7 +122,7 @@ public class SettingsTab : UserControl, IServerTab
         ]),
         ("Access", [
             new("online-mode", "Online mode", "Only allow real Minecraft accounts. Turn off only for LAN/offline play.", IsBool: true),
-            new("white-list", "Whitelist", "Only players on the whitelist (Players tab) can join.", IsBool: true),
+            new("white-list", "Whitelist", "Only players on the whitelist can join. Choose them on the Players page.", IsBool: true),
             new("enforce-whitelist", "Enforce whitelist", "Kick online players who aren't on the whitelist when it reloads.", IsBool: true),
             new("server-port", "Port", "Default is 25565."),
             new("spawn-protection", "Spawn protection radius", "Non-ops can't build this many blocks around spawn. 0 turns it off."),
@@ -145,69 +147,176 @@ public class SettingsTab : UserControl, IServerTab
         ]),
     ];
 
-    readonly Dictionary<string, Func<string>> _getters = [];
+    static readonly Dictionary<string, string> Icons = new()
+    {
+        ["motd"] = "chat", ["max-players"] = "users", ["difficulty"] = "skull", ["hardcore"] = "skull", ["gamemode"] = "game", ["force-gamemode"] = "game", ["pvp"] = "bolt",
+        ["online-mode"] = "globe", ["white-list"] = "check", ["enforce-whitelist"] = "check", ["server-port"] = "home", ["enable-command-block"] = "term",
+        ["level-name"] = "folder", ["level-seed"] = "map", ["level-type"] = "map", ["allow-nether"] = "globe", ["view-distance"] = "globe", ["simulation-distance"] = "clock",
+    };
+
+    readonly TextBox _find = new() { Watermark = "Find a setting", Width = 300, Height = 40 };
+    readonly TextBlock _status = Ui.Muted("");
+    readonly Panel _banner = new();
+    readonly StackPanel _left = new() { Spacing = 8 }, _right = new() { Spacing = 8 };
+    readonly Grid _columns = new() { ColumnSpacing = 20, Margin = new Thickness(0, 0, 14, 16) };
+    readonly TextBlock _none = Look.Text("No setting matches that.", 16);
     ServerViewModel? _vm;
-    TextBlock _status = Ui.Muted("");
+
+    public SettingsTab()
+    {
+        _find.TextChanged += (_, _) => Filter();
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 12), Children =
+            { Ui.Row(Look.Title("Settings"), _status), Look.At(_find, 1) } };
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        _status.Margin = new Thickness(14, 0);
+        var head = new StackPanel { Children = { top, _banner } };
+        DockPanel.SetDock(head, Dock.Top);
+        _columns.Children.Add(_left);
+        _columns.Children.Add(_right);
+        Content = new DockPanel { Children = { head, new ScrollViewer { Content = new StackPanel { Children = { _none, _columns } } } } };
+        SizeChanged += (_, e) => Arrange(e.NewSize.Width < 1000);
+        Arrange(false);
+    }
+
+    /// <summary>Two columns, or one under the other in a narrow window.</summary>
+    void Arrange(bool narrow)
+    {
+        _columns.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "*,*");
+        _columns.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto" : "Auto");
+        Look.At(_right, narrow ? 0 : 1, narrow ? 1 : 0);
+        _right.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
+    }
+
+    /// <summary>Opens the page with only the settings that match.</summary>
+    public void Pick(string name) => _find.Text = name;
 
     public void Load(ServerViewModel vm)
     {
+        if (_vm != null) _vm.PropertyChanged -= Changed;
+        if (_vm != vm) _status.Text = "";
         _vm = vm;
-        _getters.Clear();
-        _status = Ui.Muted(""); // a control can only sit in one panel, and Load rebuilds the panel
-        var path = Path.Combine(vm.Folder, "server.properties");
-        var values = PropertiesFile.Load(path).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value);
-
-        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
-        stack.Children.Add(Ui.Row(Ui.Btn("Save settings", Save, true), Ui.Btn("Reload", () => Load(vm)), _status));
-        _status.VerticalAlignment = VerticalAlignment.Center;
-        _status.Text = vm.IsStopped ? "" : "Changes apply after you restart the server.";
+        vm.PropertyChanged += Changed;
+        var values = PropertiesFile.Load(Path.Combine(vm.Folder, "server.properties")).GroupBy(kv => kv.Key).ToDictionary(g => g.Key, g => g.Last().Value);
+        _left.Children.Clear();
+        _right.Children.Clear();
         if (values.Count == 0)
-            stack.Children.Add(Ui.Muted("This server hasn't made its settings file yet. Start it once to see every setting, or set these now and they'll be used on first start."));
-        RunSection(stack, vm);
-        if (vm.Entry.Type == ServerType.Calcite) CalciteSection(stack, vm, values.Count == 0);
-
+            _left.Children.Add(Ui.Muted("This server hasn't made its settings file yet. Start it once to see every setting, or set these now and they'll be used on first start."));
+        RunSection(_left, vm);
+        if (MainWindow.Open is { } w)
+        {
+            _right.Children.Add(Section("This app"));
+            var app = w.AppSection();
+            foreach (var c in app.Children.ToList()) { app.Children.Remove(c); _right.Children.Add(c); }
+        }
         foreach (var (group, fields) in Known)
         {
-            stack.Children.Add(Ui.Heading(group));
-            foreach (var f in fields) stack.Children.Add(FieldRow(f, values.GetValueOrDefault(f.Key)));
+            var side = group is "General" or "Access" ? _left : _right;
+            side.Children.Add(Section(group));
+            foreach (var f in fields) side.Children.Add(FieldRow(f, values.GetValueOrDefault(f.Key)));
         }
-
+        if (vm.Entry.Type == ServerType.Calcite)
+        {
+            var calcite = new StackPanel { Spacing = 6 };
+            CalciteSection(calcite, vm, values.Count == 0);
+            _left.Children.Insert(0, Look.Card(calcite));
+        }
         var known = Known.SelectMany(g => g.Fields).Select(f => f.Key).ToHashSet();
         var others = values.Keys.Where(k => !known.Contains(k)).OrderBy(k => k).ToList();
         if (others.Count > 0)
         {
-            stack.Children.Add(Ui.Heading("All other settings"));
-            foreach (var k in others)
-                stack.Children.Add(FieldRow(new Field(k, k, "", IsBool: values[k] is "true" or "false"), values[k]));
+            _right.Children.Add(Section("All other settings"));
+            foreach (var k in others) _right.Children.Add(FieldRow(new Field(k, k, "", IsBool: values[k] is "true" or "false"), values[k]));
         }
-        if (MainWindow.Open is { } w) stack.Children.Add(w.AppSection());
-        Content = Ui.Scroll(this, stack);
+        ShowBanner();
+        Filter();
     }
 
-    /// <summary>How the app runs this server. These save as soon as they change.</summary>
-    static void RunSection(StackPanel stack, ServerViewModel vm)
+    static TextBlock Section(string text) => new() { Text = text, FontSize = 16, Margin = new Thickness(0, 8, 0, 0) };
+
+    void Changed(object? s, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        stack.Children.Add(Ui.Heading("Running this server"));
-        static StackPanel Line(string label, params Control[] c) =>
-            Ui.Row([new TextBlock { Text = label, Width = 230, VerticalAlignment = VerticalAlignment.Center }, .. c]);
+        if (e.PropertyName is nameof(ServerViewModel.StatusText) or nameof(ServerViewModel.PlayingText)) ShowBanner();
+    }
+
+    void ShowBanner()
+    {
+        var vm = _vm!;
+        var n = vm.WaitingForRestart.Count;
+        _banner.Children.Clear();
+        if (n == 0 || !vm.IsActive) return;
+        var restart = Ui.Btn("Restart now", () => vm.RestartCommand.Execute(null));
+        restart.Paint(BackgroundProperty, "Card").Paint(ForegroundProperty, "Ink");
+        var who = vm.OnlinePlayers.Count switch { 0 => "Nobody is playing right now.", 1 => "One person is playing right now.", var p => $"{p} people are playing right now." };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Children =
+            { Look.Icon("warn", 20), Look.At(new TextBlock { Text = $"{(n == 1 ? "1 change needs" : $"{n} changes need")} a restart. {who}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 1), Look.At(restart, 2) } };
+        var b = new Border { Child = row, Padding = new Thickness(16, 10), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 12) }.Paint(Border.BackgroundProperty, "Acc");
+        Avalonia.Controls.Documents.TextElement.SetForeground(b, new SolidColorBrush(Color.Parse(Biome.All[Biome.Settings].AccInk)));
+        _banner.Children.Add(b);
+    }
+
+    /// <summary>Notes that a change saved, and that a running server needs a restart for it.</summary>
+    void Saved(string what)
+    {
+        if (_vm!.IsActive) _vm.WaitingForRestart.Add(what);
+        _status.Text = $"{what} saved.";
+        ShowBanner();
+    }
+
+    /// <summary>Shows only what matches the search. A group without a match hides its name too.</summary>
+    void Filter()
+    {
+        var q = (_find.Text ?? "").Trim();
+        var any = false;
+        foreach (var side in new[] { _left, _right })
+        {
+            Control? title = null;
+            var inTitle = false;
+            foreach (var c in side.Children)
+            {
+                if (c is TextBlock { FontSize: 16 } t)
+                {
+                    title = t;
+                    inTitle = q != "" && t.Text!.Contains(q, StringComparison.OrdinalIgnoreCase);
+                    t.IsVisible = q == "" || inTitle;
+                    continue;
+                }
+                c.IsVisible = q == "" || inTitle || Words(c).Any(w => w.Contains(q, StringComparison.OrdinalIgnoreCase));
+                if (c.IsVisible) { any = true; if (title != null) title.IsVisible = true; }
+            }
+        }
+        _none.IsVisible = !any;
+    }
+
+    static IEnumerable<string> Words(Control c) => (c.Tag as string is { } tag ? new[] { tag } : [])
+        .Concat(Avalonia.LogicalTree.LogicalExtensions.GetSelfAndLogicalDescendants(c).Select(d => d switch { TextBlock t => t.Text, ContentControl { Content: string s } => s, _ => null }).OfType<string>());
+
+    /// <summary>How the app runs this server.</summary>
+    void RunSection(StackPanel stack, ServerViewModel vm)
+    {
+        stack.Children.Add(Section("Running this server"));
         if (vm.UsesJava)
         {
-            var memText = new TextBlock { Text = vm.MemoryText, VerticalAlignment = VerticalAlignment.Center };
-            var mem = new Slider { Minimum = 512, Maximum = ServerViewModel.MaxMemoryMb, TickFrequency = 512, IsSnapToTickEnabled = true, Value = vm.MemoryMb, Width = 320 };
-            mem.ValueChanged += (_, e) => { vm.MemoryMb = (int)e.NewValue; memText.Text = vm.MemoryText; };
-            var java = new ComboBox { ItemsSource = ServerViewModel.JavaVersions, SelectedItem = vm.JavaMajor, Width = 100 };
-            java.SelectionChanged += (_, _) => { if (java.SelectedItem is int v) vm.JavaMajor = v; };
-            var args = new TextBox { Text = vm.ExtraJvmArgs, Watermark = "Optional, e.g. -XX:+UseG1GC", Width = 420 };
-            args.TextChanged += (_, _) => vm.ExtraJvmArgs = args.Text ?? "";
-            var hint = Ui.Muted(vm.JavaHint);
-            hint.VerticalAlignment = VerticalAlignment.Center;
-            stack.Children.Add(Line("Memory (RAM)", mem, memText));
-            stack.Children.Add(Line("Java version", java, hint));
-            stack.Children.Add(Line("Extra Java arguments", args));
+            var memText = new TextBlock { Text = vm.MemoryText, VerticalAlignment = VerticalAlignment.Center, Width = 56, TextAlignment = TextAlignment.Right };
+            var mem = new Slider { Minimum = 512, Maximum = ServerViewModel.MaxMemoryMb, TickFrequency = 512, IsSnapToTickEnabled = true, Value = vm.MemoryMb, Width = 180, Margin = new Thickness(0, -8) };
+            mem.ValueChanged += (_, e) => { vm.MemoryMb = (int)e.NewValue; memText.Text = vm.MemoryText; Saved("Memory"); };
+            var java = new ComboBox { ItemsSource = ServerViewModel.JavaVersions, SelectedItem = vm.JavaMajor, MinWidth = 90 };
+            java.SelectionChanged += (_, _) => { if (java.SelectedItem is int v) { vm.JavaMajor = v; Saved("Java version"); } };
+            stack.Children.Add(Look.Row("bolt", "Memory", "RAM the server may use", mem, memText));
+            stack.Children.Add(Look.Row("box", "Java version", vm.JavaHint, java));
+            stack.Children.Add(Look.Row("term", "Extra Java arguments", "Only if you know you need them", Typed(vm.ExtraJvmArgs, "e.g. -XX:+UseG1GC", v => { vm.ExtraJvmArgs = v; Saved("Java arguments"); })));
         }
-        var restart = new CheckBox { Content = "Restart automatically if the server crashes", IsChecked = vm.AutoRestart };
-        restart.IsCheckedChanged += (_, _) => vm.AutoRestart = restart.IsChecked == true;
-        stack.Children.Add(restart);
+        stack.Children.Add(Look.Row("undo", "Restart after a crash", "The app starts the server again by itself", new Switch(vm.AutoRestart, "Restart after a crash", on => { vm.AutoRestart = on; _status.Text = "Restart after a crash saved."; })));
+    }
+
+    /// <summary>A text box that saves when you press Enter or leave it.</summary>
+    static TextBox Typed(string value, string hint, Action<string> save)
+    {
+        var box = new TextBox { Text = value, Watermark = hint, Width = 210 };
+        void Done() { var t = box.Text ?? ""; if (t == value) return; value = t; save(t); }
+        box.LostFocus += (_, _) => Done();
+        box.DetachedFromVisualTree += (_, _) => Done();
+        box.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Done(); };
+        return box;
     }
 
     /// <summary>Everything Calcite's docs list beyond vanilla: eula.txt opt-ins, its startup options and its server window.</summary>
@@ -279,7 +388,7 @@ public class SettingsTab : UserControl, IServerTab
         stack.Children.Add(Ui.Row(new TextBlock { Text = "World folder to load", Width = 160, VerticalAlignment = VerticalAlignment.Center }, world));
         stack.Children.Add(Ui.Row(new TextBlock { Text = "Folder the worlds are in", Width = 160, VerticalAlignment = VerticalAlignment.Center }, universe));
         stack.Children.Add(new TextBlock { Text = "Next start only", Margin = new Thickness(0, 6, 0, 0) });
-        stack.Children.Add(Ui.Muted("These run once, then switch themselves off. Back up first (Automation tab or Open folder)."));
+        stack.Children.Add(Ui.Muted("These run once, then switch themselves off. Back up first, on the World page."));
         stack.Children.Add(upgrade);
         stack.Children.Add(cache);
         stack.Children.Add(regions);
@@ -324,49 +433,24 @@ public class SettingsTab : UserControl, IServerTab
 
     Control FieldRow(Field f, string? value)
     {
-        Control editor;
-        if (f.IsBool)
+        var vm = _vm!;
+        void Save(string v)
         {
-            var cb = new CheckBox { IsChecked = value == "true" };
-            var orig = value;
-            _getters[f.Key] = () => cb.IsChecked == true ? "true" : orig == null && cb.IsChecked != true ? "" : "false";
-            editor = cb;
+            PropertiesFile.Save(Path.Combine(vm.Folder, "server.properties"), new Dictionary<string, string> { [f.Key] = v });
+            if (_vm == vm) Saved(f.Label);
         }
+        Control editor;
+        if (f.IsBool) editor = new Switch(value == "true" || value == null && OnByDefault.Contains(f.Key), f.Label, on => Save(on ? "true" : "false"));
         else if (f.Choices != null)
         {
-            var items = value != null && !f.Choices.Contains(value) ? f.Choices.Append(value).ToArray() : f.Choices;
-            var combo = new ComboBox { ItemsSource = items, SelectedItem = value, MinWidth = 260, PlaceholderText = "(default)" };
-            _getters[f.Key] = () => combo.SelectedItem as string ?? "";
+            var combo = new ComboBox { ItemsSource = value != null && !f.Choices.Contains(value) ? f.Choices.Append(value).ToArray() : f.Choices, SelectedItem = value, MinWidth = 130, PlaceholderText = "(default)" };
+            combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string v) Save(v); };
             editor = combo;
         }
-        else
-        {
-            var tb = new TextBox { Text = value ?? "", MinWidth = 260, Watermark = value == null ? "(default)" : "" };
-            _getters[f.Key] = () => tb.Text ?? "";
-            editor = tb;
-        }
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*") };
-        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-        label.Children.Add(new TextBlock { Text = f.Label, TextWrapping = TextWrapping.Wrap });
-        if (f.Help != "") label.Children.Add(new TextBlock { Text = f.Help, FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap });
-        grid.Children.Add(label);
-        Grid.SetColumn(editor, 1);
-        editor.HorizontalAlignment = HorizontalAlignment.Left;
-        grid.Children.Add(editor);
-        return grid;
-    }
-
-    void Save()
-    {
-        if (_vm == null) return;
-        var path = Path.Combine(_vm.Folder, "server.properties");
-        var existing = PropertiesFile.Load(path).Select(kv => kv.Key).ToHashSet();
-        // Only write keys that already exist or that the user filled in, so untouched defaults stay Minecraft's.
-        var values = _getters.Select(g => (g.Key, Value: g.Value()))
-            .Where(kv => existing.Contains(kv.Key) || kv.Value != "")
-            .ToDictionary(kv => kv.Key, kv => kv.Value);
-        PropertiesFile.Save(path, values);
-        _status.Text = _vm.IsStopped ? $"Saved at {DateTime.Now:t}." : $"Saved at {DateTime.Now:t}. Restart the server to apply.";
+        else editor = Typed(value ?? "", value == null ? "(default)" : "", Save);
+        var row = Look.Row(Icons.GetValueOrDefault(f.Key, "gear"), f.Label, f.Help, editor);
+        row.Tag = f.Key; // the file's own name for it can be searched too
+        return row;
     }
 }
 
@@ -374,73 +458,94 @@ public class SettingsTab : UserControl, IServerTab
 public class ContentTab : UserControl, IServerTab
 {
     public bool IsModsTab { get; set; }
+    readonly TextBox _find = new() { Width = 220, Height = 40 };
+    readonly TextBlock _title = Look.Title(""), _sub = Ui.Muted("");
+    readonly Button _browse, _choose;
+    // Rows are made from a template, so only the ones on screen get built (big mod lists stay fast).
+    readonly ItemsControl _list = new()
+    {
+        ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+        Margin = new Thickness(0, 0, 14, 0),
+    };
     ServerViewModel? _vm;
     string _dir = "";
+    List<ContentItem> _items = [];
+    bool _narrow;
+
+    public ContentTab()
+    {
+        _list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ContentItem[]>((pair, _) =>
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions(_narrow ? "*" : "*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 12) };
+            for (int i = 0; i < (pair?.Length ?? 0); i++) g.Children.Add(Look.At(Card(pair![i]), i));
+            return g;
+        });
+        _browse = Look.Btn("search", "Browse Modrinth", async () => { if (_vm is not { } vm) return; await ModBrowser.Show(Ui.Owner(this), vm.Entry); Load(vm); }, true);
+        _browse.Height = 40;
+        _choose = Ui.Btn("Choose a file", () => _ = AddFiles());
+        _find.TextChanged += (_, _) => Fill();
+
+        var right = Ui.Row(_find, _browse);
+        right.Spacing = 12;
+        var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 14, 14), Children =
+            { new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _title, Look.At(right, 1) } }, _sub } };
+        var outline = new Avalonia.Controls.Shapes.Rectangle { StrokeThickness = 2, StrokeDashArray = [4, 3], RadiusX = 8, RadiusY = 8 }.Paint(Avalonia.Controls.Shapes.Shape.StrokeProperty, "Ink");
+        var drop = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(14, 10), Children =
+            { Look.Icon("file", 20), Look.At(new TextBlock { Text = "Have a file already? Drop it anywhere on this page.", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 1), Look.At(Ui.Row(_choose, Ui.Btn("Open folder", () => Ui.OpenFolder(_dir))), 2) } };
+        var strip = new Panel { Margin = new Thickness(0, 8, 14, 0), Children = { outline, drop } };
+        DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(strip, Dock.Bottom);
+        Content = new DockPanel { Children = { top, strip, new ScrollViewer { Content = _list } } };
+        Background = Brushes.Transparent; // so a file can be dropped on the empty parts too
+        SizeChanged += (_, e) => { _find.Width = e.NewSize.Width < 760 ? 150 : 220; if (_narrow == (_narrow = e.NewSize.Width < 760)) return; Fill(); };
+
+        Avalonia.Input.DragDrop.SetAllowDrop(this, true);
+        AddHandler(Avalonia.Input.DragDrop.DropEvent, (_, e) =>
+        {
+            var paths = (Avalonia.Input.DataTransferExtensions.TryGetFiles(e.DataTransfer) ?? []).Select(f => f.TryGetLocalPath()).OfType<string>()
+                .Where(p => p.EndsWith(IsModsTab ? ".jar" : ".zip", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (paths.Count > 0) Act(() => Content_.Add(_dir, paths));
+            else _sub.Text = IsModsTab ? "Mods are .jar files. Nothing was added." : "Datapacks are .zip files. Nothing was added.";
+        });
+    }
 
     public void Load(ServerViewModel vm)
     {
         _vm = vm;
         var e = vm.Entry;
-        if (IsModsTab && e.Type is not (ServerType.Fabric or ServerType.NeoForge or ServerType.CustomJar))
-        {
-            Content = new StackPanel { Margin = new Thickness(0, 8), Children = { Ui.Muted(
-                $"{e.Type} servers can't run mods. Create a Fabric or NeoForge server to use mods. Datapacks work on every server type.") } };
-            return;
-        }
         _dir = IsModsTab ? Content_.ModsDir(e) : Content_.DatapacksDir(e);
-        var items = IsModsTab ? Content_.ListMods(_dir) : Content_.ListDatapacks(_dir);
-
-        // Rows are made from a template, so only the ones on screen get built (big mod lists stay fast).
-        var list = new ItemsControl
-        {
-            ItemsSource = items,
-            ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
-            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ContentItem>((item, _) => item == null ? new Panel() : Row(item)),
-        };
-        var what = IsModsTab ? "mods" : "datapacks";
-        var top = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 0, 8), Children =
-        {
-            Ui.Row(IsModsTab && Modrinth.Loader(e.Type) != null
-                    ? Ui.Btn("Browse Modrinth...", async () => { await ModBrowser.Show(Ui.Owner(this), e); Load(vm); }, true)
-                    : new Panel(),
-                Ui.Btn(IsModsTab ? "Add mod files (.jar)..." : "Add datapacks (.zip)...", () => _ = AddFiles(), !IsModsTab),
-                Ui.Btn("Open folder", () => Ui.OpenFolder(_dir)), Ui.Btn("Refresh", () => Load(vm))),
-            Ui.Muted(IsModsTab
-                ? $"{items.Count} mod(s). Changes apply after a restart. Make sure each mod is for {e.Type} {e.McVersion}. "
-                : $"{items.Count} datapack(s) in the \"{Path.GetFileName(Content_.WorldDir(e))}\" world. Run /reload or restart to apply."),
-        } };
-
-        var dock = new DockPanel();
-        DockPanel.SetDock(top, Dock.Top);
-        dock.Children.Add(top);
-        if (items.Count == 0) top.Children.Add(Ui.Muted($"No {what} yet."));
-        dock.Children.Add(Ui.Scroll(this, list));
-        Content = dock;
+        _items = IsModsTab ? Content_.ListMods(_dir) : Content_.ListDatapacks(_dir);
+        var what = IsModsTab ? "mod" : "datapack";
+        var off = _items.Count(i => !i.Enabled);
+        _title.Text = _items.Count == 0 ? $"No {what}s yet" : $"{_items.Count} {what}{(_items.Count == 1 ? "" : "s")}{(off > 0 ? $", {off} off" : "")}";
+        _sub.Text = IsModsTab ? $"Each one has to be for {e.Type} {e.McVersion}. Changes count after a restart."
+            : $"In the world \"{Path.GetFileName(Content_.WorldDir(e))}\". Type reload in the bar below, or restart, to use changes.";
+        _browse.IsVisible = IsModsTab && Modrinth.Loader(e.Type) != null;
+        _find.Watermark = $"Search your {what}s";
+        _find.IsVisible = _items.Count > 6;
+        if (!_find.IsVisible) _find.Text = "";
+        Fill();
     }
 
-    Control Row(ContentItem item)
+    void Fill() => _list.ItemsSource = _items.Where(i => i.Display.Contains((_find.Text ?? "").Trim(), StringComparison.OrdinalIgnoreCase)).Chunk(_narrow ? 1 : 2).ToList();
+
+    Border Card(ContentItem item)
     {
-        var cb = new CheckBox { IsChecked = item.Enabled, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(cb, item.Enabled ? "On. Untick to turn it off without deleting it." : "Off. Tick to turn it back on.");
-        cb.IsCheckedChanged += (_, _) => Act(() => Content_.SetEnabled(_dir, item, cb.IsChecked == true));
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
-        {
-            new TextBlock { Text = item.Display, Opacity = item.Enabled ? 1 : 0.5 },
-            new TextBlock { Text = item.FileName, FontSize = 12, Opacity = 0.55 },
-        } };
-        var remove = Ui.Btn("Remove", () => _ = RemoveItem(item));
-        remove.HorizontalAlignment = HorizontalAlignment.Right;
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 2) };
-        row.Children.Add(cb);
-        Grid.SetColumn(text, 1); row.Children.Add(text);
-        Grid.SetColumn(remove, 2); row.Children.Add(remove);
-        return new Border { Child = row, Padding = new Thickness(8, 4), Margin = new Thickness(0, 0, 0, 2), CornerRadius = new CornerRadius(4) }.Paint(Border.BackgroundProperty, "Card");
+        var tile = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8), Child = Look.Icon(IsModsTab ? "box" : "file", 26) }.Paint(Border.BackgroundProperty, "Bg");
+        var name = new TextBlock { Text = item.Name, FontSize = 16, TextTrimming = TextTrimming.CharacterEllipsis };
+        var file = new TextBlock { Text = item.Version != "" ? item.Version : item.FileName, Opacity = .7, TextTrimming = TextTrimming.CharacterEllipsis };
+        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Opacity = item.Enabled ? 1 : .55, Children = { name, file } };
+        ToolTip.SetTip(text, item.FileName);
+        var right = Ui.Row(Look.Small("x", $"Remove {item.Name}", () => _ = RemoveItem(item)), new Switch(item.Enabled, $"{item.Name} on", on => Act(() => Content_.SetEnabled(_dir, item, on))));
+        right.Spacing = 12;
+        right.VerticalAlignment = VerticalAlignment.Center;
+        return Look.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Children = { tile, Look.At(text, 1), Look.At(right, 2) } });
     }
 
     void Act(Action a)
     {
         try { a(); }
-        catch (IOException ex) { _ = Dialogs.Message(Ui.Owner(this), "Couldn't change that", $"{ex.Message}\n\nIf the server is running, stop it first."); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _ = Dialogs.Message(Ui.Owner(this), "Couldn't change that", $"{ex.Message}\n\nIf the server is running, stop it first."); }
         if (_vm != null) Load(_vm);
     }
 
@@ -458,7 +563,7 @@ public class ContentTab : UserControl, IServerTab
     async Task RemoveItem(ContentItem item)
     {
         var choice = await Dialogs.Choose(Ui.Owner(this), $"Remove {item.Name}?",
-            $"This deletes {item.FileName} from the server. To keep it but stop it loading, untick it instead.", "Delete", "Cancel");
+            $"This deletes {item.FileName} from the server. To keep it but stop it loading, switch it off instead.", "Delete", "Cancel");
         if (choice == 0) Act(() => Content_.Remove(_dir, item));
     }
 }
@@ -490,8 +595,8 @@ public class ConfigTab : UserControl, IServerTab
         top.Margin = new Thickness(0, 0, 0, 6);
         right.Children.Add(top);
         right.Children.Add(_editor);
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("300,*") };
-        grid.Children.Add(new Border { Child = _files, Margin = new Thickness(0, 0, 10, 0) });
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("260,*") };
+        grid.Children.Add(new Border { Child = _files, Margin = new Thickness(0, 0, 10, 0), CornerRadius = new CornerRadius(8), ClipToBounds = true });
         Grid.SetColumn(right, 1);
         grid.Children.Add(right);
         Content = grid;
@@ -538,21 +643,21 @@ public class ConfigTab : UserControl, IServerTab
     }
 }
 
-/// <summary>Whitelist, operators and bans.</summary>
-public class PlayersTab : UserControl, IServerTab
+/// <summary>Who is playing and who has been here, and what each of them may do.</summary>
+public class PlayersTab : UserControl, IServerTab, IPick
 {
-    static readonly (string File, string Title, string Help, string AddCmd, string RemoveCmd)[] Lists =
-    [
-        ("whitelist.json", "Whitelist", "Only these players can join when the whitelist is on (Settings tab).", "whitelist add", "whitelist remove"),
-        ("ops.json", "Operators", "Ops can use every command.", "op", "deop"),
-        ("banned-players.json", "Banned players", "", "ban", "pardon"),
-    ];
-
+    const string White = "whitelist.json", Ops = "ops.json", Banned = "banned-players.json";
+    readonly StackPanel _people = new() { Spacing = 8, Margin = new Thickness(0, 0, 14, 0) };
+    readonly Panel _detail = new();
+    readonly TextBlock _status = Look.Text("");
     ServerViewModel? _vm;
-    readonly StackPanel _online = new() { Spacing = 6 };
+    string? _picked;
 
     public PlayersTab()
     {
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("304,*"), ColumnSpacing = 6, Children = { new ScrollViewer { Content = _people }, Look.At(_detail, 1) } };
+        Content = body;
+        SizeChanged += (_, e) => body.ColumnDefinitions[0].Width = new GridLength(e.NewSize.Width < 1000 ? 230 : 304);
         DetachedFromVisualTree += (_, _) => Watch(null);
     }
 
@@ -562,78 +667,122 @@ public class PlayersTab : UserControl, IServerTab
         if (vm != null) vm.OnlinePlayers.CollectionChanged += OnOnlineChanged;
     }
 
-    void OnOnlineChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => ShowOnline();
+    void OnOnlineChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Show();
 
     /// <summary>Skin face from mc-heads.net (works by name, so offline-mode players get a default face).</summary>
-    static Image Face(string name, double size = 24)
+    static Border Face(string name, double size)
     {
         var img = Images.Async($"https://mc-heads.net/avatar/{Uri.EscapeDataString(name)}/{(int)size * 2}", size, size);
         RenderOptions.SetBitmapInterpolationMode(img, Avalonia.Media.Imaging.BitmapInterpolationMode.None);
-        img.VerticalAlignment = VerticalAlignment.Center;
-        return img;
-    }
-
-    static StackPanel PlayerRow(string name, params Control[] buttons) =>
-        Ui.Row([Face(name), new TextBlock { Text = name, Width = 190, VerticalAlignment = VerticalAlignment.Center }, .. buttons]);
-
-    void ShowOnline()
-    {
-        var vm = _vm!;
-        _online.Children.Clear();
-        _online.Children.Add(Ui.Heading($"Online now ({vm.OnlinePlayers.Count})"));
-        if (vm.IsStopped) { _online.Children.Add(Ui.Muted("The server is stopped.")); return; }
-        if (vm.OnlinePlayers.Count == 0) { _online.Children.Add(Ui.Muted("Nobody is online.")); return; }
-        var ops = PlayerLists.Load(vm.Folder, "ops.json").Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var n in vm.OnlinePlayers.ToList())
-        {
-            var isOp = ops.Contains(n);
-            _online.Children.Add(PlayerRow(n,
-                Ui.Btn("Kick", () => vm.Process.Send($"kick {n}")),
-                Ui.Btn("Ban", () => { vm.Process.Send($"ban {n}"); _ = ReloadSoon(); }),
-                Ui.Btn(isOp ? "Remove op" : "Make op", () => { vm.Process.Send($"{(isOp ? "deop" : "op")} {n}"); _ = ReloadSoon(); })));
-        }
-    }
-
-    async Task ReloadSoon()
-    {
-        await Task.Delay(1500); // let the server write ops.json / banned-players.json
-        if (_vm != null) Load(_vm);
+        return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(6), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center, Child = img }.Paint(Border.BackgroundProperty, "Line");
     }
 
     public void Load(ServerViewModel vm)
     {
         Watch(vm);
+        if (_vm != vm) { _picked = null; _status.Text = ""; }
         _vm = vm;
-        Ui.Detach(_online);
-        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
-        ShowOnline();
-        stack.Children.Add(_online);
-        stack.Children.Add(Ui.Muted(vm.IsStopped
-            ? "Names are checked with Mojang to find the player's account."
-            : "The server is running, so changes are sent as commands and apply right away."));
-        foreach (var l in Lists)
+        Show();
+    }
+
+    /// <summary>Opens the page on one player.</summary>
+    public void Pick(string name) { _picked = name; if (_vm != null) Show(); }
+
+    void Show()
+    {
+        var vm = _vm!;
+        var lists = PlayerLists.Files.ToDictionary(f => f, f => PlayerLists.Load(vm.Folder, f));
+        bool On(string file, string name) => lists[file].Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var online = vm.OnlinePlayers.ToList();
+        // Everyone on a list, and the last ones who joined (the server keeps those in usercache.json).
+        var away = lists.Values.SelectMany(l => l).Concat(PlayerLists.Load(vm.Folder, "usercache.json").Take(30)).Select(p => p.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Where(n => !online.Contains(n, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        _picked ??= online.FirstOrDefault() ?? away.FirstOrDefault();
+
+        string Role(string n) => On(Banned, n) ? "Banned" : (On(Ops, n), On(White, n)) switch
+            { (true, true) => "Operator, on the whitelist", (true, _) => "Operator", (_, true) => "On the whitelist", _ => online.Contains(n) ? "Playing now" : "Has been here" };
+        Button Person(string n)
         {
-            stack.Children.Add(Ui.Heading(l.Title));
-            if (l.Help != "") stack.Children.Add(Ui.Muted(l.Help));
-            var name = new TextBox { Watermark = "Player name", Width = 220 };
-            var status = Ui.Muted("");
-            status.VerticalAlignment = VerticalAlignment.Center;
-            async void Add()
-            {
-                var n = (name.Text ?? "").Trim();
-                if (n == "") return;
-                status.Text = "Adding...";
-                if (await AddPlayer(l.File, l.AddCmd, n) is { } err) { status.Text = err; return; }
-                Load(vm);
-            }
-            name.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Add(); };
-            stack.Children.Add(Ui.Row(name, Ui.Btn("Add", Add, true), status));
-            var players = PlayerLists.Load(vm.Folder, l.File);
-            if (players.Count == 0) stack.Children.Add(Ui.Muted("Nobody yet."));
-            foreach (var p in players)
-                stack.Children.Add(PlayerRow(p.Name, Ui.Btn("Remove", () => _ = RemovePlayer(l.File, l.RemoveCmd, p))));
+            var on = n.Equals(_picked, StringComparison.OrdinalIgnoreCase);
+            var b = new Button { Padding = new Thickness(8), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Classes = { "ownsound", on ? "accent" : "card" },
+                Content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12, Children = { Face(n, 40), Look.At(Look.Two(n, Role(n)), 1), Look.At(Look.Icon("right"), 2) } } };
+            Avalonia.Automation.AutomationProperties.SetName(b, n);
+            b.Click += (_, _) => { Sounds.Play("pick"); _status.Text = ""; Pick(n); };
+            return b;
         }
-        Content = Ui.Scroll(this, stack);
+        var props = PropertiesFile.Load(Path.Combine(vm.Folder, "server.properties"));
+        _people.Children.Clear();
+        _people.Children.Add(Look.Text(vm.IsStopped ? "The server is stopped" : online.Count == 0 ? "Nobody is playing" : $"Playing, {online.Count} of {(props.LastOrDefault(p => p.Key == "max-players").Value is { Length: > 0 } max ? max : "20")}", 16));
+        foreach (var n in online) _people.Children.Add(Person(n));
+        var name = new TextBox { Watermark = "Player name", Height = 40 };
+        void AddByName() { if ((name.Text ?? "").Trim() is { Length: > 0 } n) { _status.Text = ""; Pick(n); } }
+        name.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) AddByName(); };
+        var open = Ui.Btn("Open", AddByName, true);
+        open.Height = 40;
+        _people.Children.Add(new TextBlock { Text = "Someone new", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
+        _people.Children.Add(Look.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { name, Look.At(open, 1) } }, 12, 12));
+        if (away.Count > 0) _people.Children.Add(new TextBlock { Text = "Away", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
+        foreach (var n in away) _people.Children.Add(Person(n));
+
+        _detail.Children.Clear();
+        Ui.Detach(_status);
+        if (_picked is not { } who)
+        {
+            _detail.Children.Add(Look.Card(new StackPanel { Spacing = 8, Children = { Look.Title("Nobody has been here yet"), Look.Text("Type a player's name on the left to let them in, make them an operator or ban them.") } }, 20, 16));
+            return;
+        }
+        var here = online.Contains(who, StringComparer.OrdinalIgnoreCase);
+        var face = Face(who, 128);
+        face.HorizontalAlignment = HorizontalAlignment.Center;
+        var side = new StackPanel { Spacing = 14, Width = 190, Children = { new TextBlock { Text = who, FontSize = 24, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, face,
+            new TextBlock { Text = here ? "Playing now" : "Not here now", TextAlignment = TextAlignment.Center } } };
+        if (here)
+        {
+            var kick = Ui.Btn("Kick", () => { vm.Process.Send($"kick {who}"); _status.Text = $"Kicked {who}."; });
+            kick.Classes.Add("card");
+            (kick.HorizontalAlignment, kick.HorizontalContentAlignment, kick.Height) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center, 40);
+            side.Children.Add(kick);
+        }
+        var left = new Border { Child = side, Padding = new Thickness(20) }.Paint(Border.BackgroundProperty, "Acc");
+        Avalonia.Controls.Documents.TextElement.SetForeground(left, Brushes.White);
+
+        var facts = new StackPanel { Spacing = 10, Margin = new Thickness(20) };
+        Border Can(string icon, string label, string help, string file, string add, string remove)
+        {
+            var row = Look.Row(icon, label, help, new Switch(On(file, who), label, async on =>
+            {
+                _status.Text = "Saving...";
+                var err = on ? await AddPlayer(file, add, who) : await RemovePlayer(file, remove, who);
+                if (_vm != vm) return;
+                Show();
+                _status.Text = err ?? "Saved.";
+            }));
+            return row.Paint(Border.BackgroundProperty, "Bg");
+        }
+        facts.Children.Add(Look.Text($"What {who} may do", 16));
+        facts.Children.Add(Can("check", "Whitelist", props.LastOrDefault(p => p.Key == "white-list").Value == "true" ? "Can join while the whitelist is on" : "The whitelist is off, so anyone can join", White, "whitelist add", "whitelist remove"));
+        facts.Children.Add(Can("bolt", "Operator", "Can use every command", Ops, "op", "deop"));
+        facts.Children.Add(Can("x", "Banned", "Can't join until you switch this off", Banned, "ban", "pardon"));
+        if (here)
+        {
+            var text = new TextBox { Watermark = $"Only {who} sees it", Height = 40 };
+            void Tell()
+            {
+                if ((text.Text ?? "").Trim() is not { Length: > 0 } t) return;
+                vm.Process.Send($"tell {who} {t}");
+                text.Text = "";
+                _status.Text = "Sent.";
+            }
+            text.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Tell(); };
+            var send = Ui.Btn("Send", Tell, true);
+            send.Height = 40;
+            facts.Children.Add(new TextBlock { Text = "Send a message", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
+            facts.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { text, Look.At(send, 1) } });
+        }
+        facts.Children.Add(_status);
+        facts.Children.Add(Ui.Muted(vm.IsStopped ? "New names are checked with Mojang to find the player's account." : "The server is running, so changes count right away."));
+        DockPanel.SetDock(left, Dock.Left);
+        _detail.Children.Add(new Border { CornerRadius = new CornerRadius(16), ClipToBounds = true, Child = new DockPanel { Children = { left, new ScrollViewer { Content = facts } } } }.Paint(Border.BackgroundProperty, "Card"));
     }
 
     async Task<string?> AddPlayer(string file, string cmd, string name)
@@ -658,121 +807,11 @@ public class PlayersTab : UserControl, IServerTab
         }
     }
 
-    async Task RemovePlayer(string file, string cmd, PlayerRef p)
+    async Task<string?> RemovePlayer(string file, string cmd, string name)
     {
         var vm = _vm!;
-        if (!vm.IsStopped) { vm.Process.Send($"{cmd} {p.Name}"); await Task.Delay(1500); }
-        else PlayerLists.Remove(vm.Folder, file, p);
-        Load(vm);
-    }
-}
-
-/// <summary>Old log files and crash reports, with the same filters as the console.</summary>
-public class LogsTab : UserControl, IServerTab
-{
-    readonly ComboBox _files = new() { MinWidth = 320 };
-    readonly LogView _view = new();
-    readonly TextBlock _analysis = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6) };
-    ServerViewModel? _vm;
-
-    public LogsTab()
-    {
-        _files.SelectionChanged += (_, _) => Show();
-        var analyse = Ui.Btn("Find crash cause", () =>
-        {
-            if (_vm == null || _files.SelectedItem is not string rel) return;
-            var text = string.Join('\n', LogParse.ReadLogFile(Path.Combine(_vm.Folder, rel)));
-            var r = CrashAnalyzer.AnalyzeText(text, Content_.ModsDir(_vm.Entry), rel);
-            _analysis.Text = "🔍 " + r.Summary;
-        }, true);
-        var top = new StackPanel { Children =
-        {
-            Ui.Row(_files, analyse, Ui.Btn("Open logs folder", () => { if (_vm != null) Ui.OpenFolder(Path.Combine(_vm.Folder, "logs")); })),
-            _analysis,
-        } };
-        var dock = new DockPanel();
-        DockPanel.SetDock(top, Dock.Top);
-        dock.Children.Add(top);
-        dock.Children.Add(_view);
-        Content = dock;
-    }
-
-    public void Load(ServerViewModel vm)
-    {
-        _vm = vm;
-        _analysis.Text = "";
-        var logs = Path.Combine(vm.Folder, "logs");
-        var crashes = Path.Combine(vm.Folder, "crash-reports");
-        var files = new List<string>();
-        if (Directory.Exists(crashes))
-            files.AddRange(Directory.GetFiles(crashes, "*.txt").OrderByDescending(File.GetLastWriteTime).Select(f => Path.GetRelativePath(vm.Folder, f)));
-        if (Directory.Exists(logs))
-            files.InsertRange(0, Directory.GetFiles(logs).Where(f => f.EndsWith(".log") || f.EndsWith(".log.gz"))
-                .OrderByDescending(File.GetLastWriteTime).Select(f => Path.GetRelativePath(vm.Folder, f)));
-        _files.ItemsSource = files;
-        _files.PlaceholderText = files.Count == 0 ? "No logs yet. Start the server once." : "";
-        _files.SelectedIndex = files.Count > 0 ? 0 : -1;
-        if (files.Count == 0) _view.SetSource(null);
-    }
-
-    void Show()
-    {
-        if (_vm == null || _files.SelectedItem is not string rel) return;
-        try { _view.SetLines(LogParse.ReadLogFile(Path.Combine(_vm.Folder, rel))); }
-        catch (IOException ex) { _analysis.Text = $"Couldn't read the file: {ex.Message}"; }
-    }
-}
-
-/// <summary>Scheduled tasks.</summary>
-public class AutomationTab : UserControl, IServerTab
-{
-    ServerViewModel? _vm;
-    Action? _save;
-
-    public void Load(ServerViewModel vm)
-    {
-        _vm = vm;
-        var e = vm.Entry;
-        _save = () => vm.SaveEntry();
-        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
-
-        stack.Children.Add(Ui.Heading("Scheduled tasks"));
-        stack.Children.Add(Ui.Muted("Restarts warn players a minute before. Backups go in the server's backups folder and only the newest 10 are kept. Times use this PC's clock, and the app must be open."));
-        if (e.Schedules.Count == 0) stack.Children.Add(Ui.Muted("No scheduled tasks yet."));
-        foreach (var t in e.Schedules.ToList())
-        {
-            var on = new CheckBox { IsChecked = t.Enabled, VerticalAlignment = VerticalAlignment.Center };
-            on.IsCheckedChanged += (_, _) => { t.Enabled = on.IsChecked == true; _save(); };
-            var text = new TextBlock { Text = t.Describe(), VerticalAlignment = VerticalAlignment.Center, Width = 420, TextWrapping = TextWrapping.Wrap };
-            stack.Children.Add(Ui.Row(on, text, Ui.Btn("Remove", () => { e.Schedules.Remove(t); _save(); Load(vm); })));
-        }
-
-        var kind = new ComboBox { ItemsSource = new[] { "Restart", "Broadcast", "Backup", "Command" }, SelectedIndex = 0, Width = 130 };
-        var when = new ComboBox { ItemsSource = new[] { "Every day at", "Every (minutes)" }, SelectedIndex = 0, Width = 150 };
-        var time = new TextBox { Text = "04:00", Width = 90 };
-        ToolTip.SetTip(time, "24-hour time (18:30 or 18:30:15 with seconds), or 6:30 PM");
-        var text2 = new TextBox { Watermark = "Message or command", Width = 260, IsVisible = false };
-        var err = Ui.Muted("");
-        kind.SelectionChanged += (_, _) => text2.IsVisible = kind.SelectedIndex is 1 or 3;
-        var unit = new TextBlock { Text = "(24-hour)", Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center };
-        when.SelectionChanged += (_, _) => { time.Text = when.SelectedIndex == 0 ? "04:00" : "60"; unit.Text = when.SelectedIndex == 0 ? "(24-hour)" : "minutes"; };
-        stack.Children.Add(Ui.Row(kind, when, time, unit, text2, Ui.Btn("Add", () =>
-        {
-            var t = new ScheduledTask { Kind = (string)kind.SelectedItem!, Daily = when.SelectedIndex == 0, Text = text2.Text?.Trim() ?? "" };
-            if (t.Daily)
-            {
-                // 24-hour first; "6:30 PM" style also works.
-                var input = (time.Text ?? "").Trim();
-                if (TimeSpan.TryParse(input, out var ts) && ts.TotalHours < 24) t.Time = ts.ToString(ts.Seconds > 0 ? @"hh\:mm\:ss" : @"hh\:mm");
-                else if (DateTime.TryParse(input, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.NoCurrentDateDefault, out var dt)) t.Time = dt.ToString(dt.Second > 0 ? "HH:mm:ss" : "HH:mm");
-                else { err.Text = "Use a time like 18:30 or 18:30:15 (24-hour), or 6:30 PM."; return; }
-            }
-            else if (!int.TryParse(time.Text, out var m) || m < 1) { err.Text = "Enter how many minutes between runs."; return; }
-            else t.EveryMinutes = m;
-            if (t.Kind is "Broadcast" or "Command" && t.Text == "") { err.Text = "Type the message or command."; return; }
-            e.Schedules.Add(t); _save(); Load(vm);
-        }, true)));
-        stack.Children.Add(err);
-        Content = Ui.Scroll(this, stack);
+        if (!vm.IsStopped) { vm.Process.Send($"{cmd} {name}"); await Task.Delay(1500); }
+        else if (PlayerLists.Load(vm.Folder, file).FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } p) PlayerLists.Remove(vm.Folder, file, p);
+        return null;
     }
 }

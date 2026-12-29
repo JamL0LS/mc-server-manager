@@ -16,6 +16,12 @@ public class MonitorTests : IDisposable
     [InlineData("[Manager] Starting", LogLevel.Manager)]
     public void ClassifiesLines(string line, LogLevel level) => Assert.Equal(level, LogParse.Classify(line));
 
+    [Theory]
+    [InlineData("[12:00:01] [Server thread/INFO]: Done (3.2s)!", "12:00:01")]
+    [InlineData("[29Dec2026 12:00:01.123] [Server thread/INFO] [minecraft/Server]: Done", "12:00:01")] // NeoForge
+    [InlineData("\tat java.base/Thread.run(Thread.java:1583) [12:00:01]", "")]
+    public void ReadsLineTime(string line, string time) => Assert.Equal(time, LogParse.Time(line));
+
     [Fact]
     public void ParsesJoinsAndMspt()
     {

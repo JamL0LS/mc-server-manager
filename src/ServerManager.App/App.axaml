@@ -37,6 +37,14 @@
       <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Padding" Value="22,14" />
     </Style>
+    <!-- Buttons in the card colour, for on the page itself or on a panel in the page's strong colour. -->
+    <Style Selector="Button.card /template/ ContentPresenter#PART_ContentPresenter, Button.card:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.card:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Card}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.card:pointerover">
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
     <!-- Buttons on a coloured bar take the bar's own text colour. -->
     <Style Selector="Button.flat /template/ ContentPresenter#PART_ContentPresenter, Button.flat:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.flat:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />

@@ -36,6 +36,9 @@ public static partial class LogParse
         || line.Contains("The game is running normally") || line.Contains("Game is running normally");
 
     /// <summary>A console line without its time and thread, e.g. "[12:00:01] [Server thread/INFO]: Steve joined the game" to "Steve joined the game".</summary>
+    /// <summary>The time a line starts with, like 12:00:01, or "".</summary>
+    public static string Time(string line) => TimeRx().Match(line).Groups[1].Value;
+
     public static string Message(string line) => PrefixRx().Replace(line, "");
 
     public static bool IsCantKeepUp(string line) => line.Contains("Can't keep up!");
@@ -53,6 +56,7 @@ public static partial class LogParse
 
     [GeneratedRegex(@"\b(ERROR|FATAL|SEVERE)\b|Exception\b|Crash")] private static partial Regex ErrorRx();
     [GeneratedRegex(@"^(\[[^\]]*\] ?)+:? ?")] private static partial Regex PrefixRx();
+    [GeneratedRegex(@"^\[[^\]]*?(\d\d:\d\d:\d\d)[^\]]*\]")] private static partial Regex TimeRx();
     [GeneratedRegex(@"\bWARN(ING)?\b")] private static partial Regex WarnRx();
     [GeneratedRegex(@"\]: <[^>]+> ")] private static partial Regex ChatRx();
     [GeneratedRegex(@"\]: (\w{2,16}) joined the game")] private static partial Regex JoinRx();

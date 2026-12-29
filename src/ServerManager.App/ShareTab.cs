@@ -9,67 +9,148 @@ using ServerManager.Core;
 
 namespace ServerManager.App;
 
-/// <summary>Letting friends join: addresses, invite text, UPnP, outside check, and how the server looks in the list.</summary>
+/// <summary>Letting friends join: this PC in the middle, with everything that connects to it around it.</summary>
 public class ShareTab : UserControl, IServerTab
 {
+    static readonly Biome Sand = Biome.All[Biome.Connect] with { Dark = false, Bg = "#F3DFA2", Ink = "#083943", Mut = "#2B5A62", Card = "#FFFFFF", Acc = "#083943", AccInk = "#F1FFFB", Line = "#D8C27F" };
+    readonly TextBlock _outside = Look.Text(""), _router = Look.Text(""), _dns = Look.Text(""), _address = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly StackPanel _left = new() { Spacing = 20 }, _right = new() { Spacing = 20 }, _middle = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Grid _grid = new() { Margin = new Thickness(0, 0, 0, 16) };
+    readonly Pipes _pipes;
     ServerViewModel? _vm;
     string? _publicIp;
+    bool? _reached; // whether the last check from outside got in
+
+    public ShareTab()
+    {
+        _pipes = new Pipes(_left, _middle, _right);
+        foreach (var c in new Control[] { _pipes, _left, _middle, _right }) _grid.Children.Add(c);
+        Content = new ScrollViewer { Content = _grid };
+        SizeChanged += (_, e) => Arrange(e.NewSize.Width < 1000);
+        Arrange(false);
+    }
+
+    void Arrange(bool narrow)
+    {
+        _grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "300,*,300,*,300");
+        _grid.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto,Auto" : "Auto");
+        _grid.RowSpacing = narrow ? 20 : 0;
+        Look.At(_middle, narrow ? 0 : 2);
+        Look.At(_left, 0, narrow ? 1 : 0);
+        Look.At(_right, narrow ? 0 : 4, narrow ? 2 : 0);
+        Grid.SetColumnSpan(_pipes, narrow ? 1 : 5);
+        _pipes.IsVisible = !narrow;
+    }
 
     public void Load(ServerViewModel vm)
     {
+        if (_vm != vm) { _reached = null; _router.Text = _dns.Text = ""; _outside.Text = "Not checked yet."; }
         _vm = vm;
         var e = vm.Entry;
         var port = Ports.ServerPort(e);
-        var stack = new StackPanel { Spacing = 6, Margin = new Thickness(0, 0, 16, 16) };
-
-        // Addresses and invite
-        stack.Children.Add(Ui.Heading("Addresses"));
-        var lan = Reach.LanIp()?.ToString() ?? "?";
-        var publicText = new TextBlock { Text = _publicIp ?? "Looking up...", VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(AddressRow("Same Wi-Fi / home network:", Addr(lan, port)));
-        stack.Children.Add(AddressRow("This PC:", Addr("localhost", port)));
-        stack.Children.Add(Ui.Row(Label("Public IP:"), publicText));
-        if (_publicIp == null)
-            _ = Task.Run(Reach.PublicIp).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                _publicIp = t.IsCompletedSuccessfully ? t.Result : null;
-                publicText.Text = _publicIp == null ? "Couldn't look it up (offline?)" : Addr(_publicIp, port);
-            }));
-        else publicText.Text = Addr(_publicIp, port);
-
-        // Domain
         if (e.Domain == "") e.Domain = _domainGuess(vm);
-        var domain = new TextBox { Text = e.Domain, Watermark = "e.g. play.example.com", Width = 260 };
-        var domainStatus = Ui.Muted("");
-        stack.Children.Add(Ui.Row(Label("Your domain (optional):"), domain, Ui.Btn("Save", () => _ = SaveDomain(domain, domainStatus))));
-        stack.Children.Add(domainStatus);
-        stack.Children.Add(Ui.Muted("If you have a domain pointing at your home, it's used in invites and the outside check instead of the IP."));
-        if (e.Domain != "") _ = CheckDns(e.Domain, domainStatus);
-        stack.Children.Add(Ui.Muted("Friends outside your home need the port forwarded on your router (below)."));
-        var inviteStatus = Ui.Muted("");
-        stack.Children.Add(Ui.Row(Ui.Btn("Copy invite", async () =>
+        if (_publicIp == null)
+            _ = Task.Run(Reach.PublicIp).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _publicIp = t.IsCompletedSuccessfully ? t.Result : null; ShowAddress(); }));
+        foreach (var t in new[] { _outside, _router, _dns }) Ui.Detach(t);
+        ShowAddress();
+        if (e.Domain != "") _ = CheckDns(e.Domain, _dns);
+
+        // This PC
+        var icon = new Border { Width = 72, Height = 72, CornerRadius = new CornerRadius(16), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Center }.Paint(Border.BackgroundProperty, "Ink");
+        var picture = new Image { Source = vm.Icon ?? AppIcon, Margin = new Thickness(vm.HasIcon ? 0 : 12) };
+        RenderOptions.SetBitmapInterpolationMode(picture, BitmapInterpolationMode.None);
+        icon.Child = picture;
+        Ui.Detach(_address);
+        if (_address.Parent is Grid old) old.Children.Remove(_address);
+        var copy = Look.Small("copy", "Copy the address", () => _ = Copy(Shared() is { } h ? Addr(h, port) : null, "Address copied."));
+        (copy.CornerRadius, copy.Width, copy.Height, copy.HorizontalContentAlignment) = (new CornerRadius(20), 40, 40, HorizontalAlignment.Center);
+        copy.Classes.Add("accent");
+        var box = Look.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _address, Look.At(copy, 1) } }, 0, 20);
+        box.Padding = new Thickness(16, 0, 0, 0);
+        var invite = Wide(Ui.Btn("Copy invite message", () => _ = Copy(Invite(e, Shared()), "Invite copied. Paste it to your friends."), true));
+        var change = Wide(Ui.Btn(e.Domain == "" ? "Use your own address" : "Change the address", () => _ = DomainWindow()));
+        var card = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(20), Child = new StackPanel { Spacing = 12, Children =
         {
-            await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(Invite(e, Shared()));
-            inviteStatus.Text = "Copied. Paste it to your friends.";
-        }, true), inviteStatus));
+            icon,
+            new StackPanel { Spacing = 2, Children = { new TextBlock { Text = "This PC", FontSize = 24, TextAlignment = TextAlignment.Center }, new TextBlock { Text = $"Port {port}", TextAlignment = TextAlignment.Center } } },
+            box, invite, change, _dns,
+        } } }.Paint(Border.BackgroundProperty, "Bg");
+        _middle.Children.Clear();
+        _middle.Children.Add(Look.Scope(Sand, card));
 
-        // Router
-        stack.Children.Add(Ui.Heading("Port forwarding"));
-        stack.Children.Add(Ui.Muted($"Opens port {port} on your router with UPnP so friends can connect. Your router needs UPnP turned on (most have it on)."));
-        var routerStatus = Ui.Muted("");
-        stack.Children.Add(Ui.Row(
-            Ui.Btn("Open port", () => _ = Router(routerStatus, port, open: true), true),
-            Ui.Btn("Close port", () => _ = Router(routerStatus, port, open: false)),
-            Ui.Btn("Check from outside", () => _ = CheckOutside(routerStatus, port)),
-            Ui.Btn("Allow through Windows Firewall", () => _ = AllowFirewall(routerStatus, port))));
-        stack.Children.Add(routerStatus);
+        // Who comes in
+        _left.Children.Clear();
+        _left.Children.Add(Node("globe", "Friends elsewhere", _outside, Ui.Btn("Check from outside", () => _ = CheckOutside(_outside, port))));
+        _left.Children.Add(Node("box", "Your router", new StackPanel { Spacing = 6, Children = { Look.Text($"It has to send port {port} to this PC."), _router } },
+            Ui.Btn("Open port", () => _ = Router(_router, port, open: true)), Ui.Btn("Close port", () => _ = Router(_router, port, open: false)), Ui.Btn("Allow in Windows Firewall", () => _ = AllowFirewall(_router, port))));
+        var lan = Addr(Reach.LanIp()?.ToString() ?? "localhost", port);
+        _left.Children.Add(Node("home", "Same house", Look.Text($"Use {lan} on your own Wi-Fi, or localhost on this PC."), Ui.Btn("Copy it", () => _ = Copy(lan, "Address copied."))));
 
-        // Appearance
-        stack.Children.Add(Ui.Heading("How it looks in the server list"));
-        stack.Children.Add(Appearance(e));
-        DiscordSection(stack, vm);
+        // What goes out
+        _right.Children.Clear();
+        _right.Children.Add(Node("chat", "Discord", Look.Text(e.DiscordWebhook == "" ? "Can tell a channel when the server starts, stops or crashes." : e.DiscordJoins ? "Tells your channel about starts, stops, crashes and who joins." : "Tells your channel about starts, stops and crashes."),
+            Ui.Btn(e.DiscordWebhook == "" ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
+        _right.Children.Add(Node("search", "In the server list", Look.Text("The picture and text friends see in Minecraft."), Ui.Btn("Change how it looks", () => _ = LookWindow())));
+        var pack = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "resource-pack").Value ?? "";
+        _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None. Players see the normal game." : "Players get it when they join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
+        ShowPipes();
+    }
 
-        Content = Ui.Scroll(this, stack);
+    static Bitmap? _appIcon;
+    static Bitmap AppIcon => _appIcon ??= new Bitmap(Avalonia.Platform.AssetLoader.Open(new Uri("avares://MCServerManager/Assets/app.ico")));
+
+    static Button Wide(Button b)
+    {
+        (b.HorizontalAlignment, b.HorizontalContentAlignment, b.Height, b.CornerRadius) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center, 40, new CornerRadius(20));
+        return b;
+    }
+
+    static Border Node(string icon, string name, Control text, params Button[] buttons)
+    {
+        var title = Ui.Row(Look.Icon(icon, 20), new TextBlock { Text = name, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+        title.Spacing = 10;
+        var p = new StackPanel { Spacing = 10, Children = { title, text } };
+        foreach (var b in buttons) { Wide(b).Height = 36; p.Children.Add(b); }
+        return Look.Card(p, 16, 12);
+    }
+
+    void ShowAddress() => _address.Text = Shared() is { } h ? Addr(h, Ports.ServerPort(_vm!.Entry)) : "Looking up...";
+
+    /// <summary>The pipe from outside turns coral and breaks up while friends can't get in.</summary>
+    void ShowPipes() => _pipes.Broken = _reached == false;
+
+    async Task Copy(string? text, string said)
+    {
+        if (text == null || TopLevel.GetTopLevel(this)?.Clipboard is not { } board) return;
+        await board.SetTextAsync(text);
+        _vm!.LastNote = said;
+    }
+
+    async Task DomainWindow()
+    {
+        var domain = new TextBox { Text = _vm!.Entry.Domain, Watermark = "like play.example.com" };
+        var status = Look.Text("");
+        Window win = null!;
+        win = Win.Small("Your address", new StackPanel { Spacing = 12, Children = { Look.Title("Your own address"),
+            Look.Text("If you have a domain that points at your home, invites and the outside check use it instead of your public IP. Leave it empty to use the IP."), domain, status,
+            Win.Buttons(Ui.Btn("Save", () => _ = SaveDomain(domain, status), true), Ui.Btn("Close", () => win.Close())) } });
+        await win.ShowDialog(Ui.Owner(this));
+        Load(_vm);
+    }
+
+    async Task DiscordWindow()
+    {
+        var stack = new StackPanel { Spacing = 12 };
+        DiscordSection(stack, _vm!);
+        await Win.Small("Discord", stack, 580).ShowDialog(Ui.Owner(this));
+        Load(_vm!);
+    }
+
+    async Task LookWindow()
+    {
+        var w = Win.Small("In the server list", new StackPanel { Spacing = 12, Children = { Look.Title("How friends see your server"), Appearance(_vm!.Entry) } }, 580);
+        await w.ShowDialog(Ui.Owner(this));
+        Load(_vm);
     }
 
     /// <summary>The message to send to friends.</summary>
@@ -94,7 +175,7 @@ public class ShareTab : UserControl, IServerTab
     async Task SaveDomain(TextBox box, TextBlock status)
     {
         var d = (box.Text ?? "").Trim().ToLowerInvariant();
-        if (d.Contains("://")) d = new Uri(d).Host; // pasted a link
+        if (Uri.TryCreate(d, UriKind.Absolute, out var link) && link.Host != "") d = link.Host; // pasted a link
         d = d.Split(':')[0].TrimEnd('/');
         box.Text = d;
         _vm!.Entry.Domain = d;
@@ -119,14 +200,6 @@ public class ShareTab : UserControl, IServerTab
     }
 
     static string Addr(string host, int port) => port == 25565 ? host : $"{host}:{port}";
-    static TextBlock Label(string t) => new() { Text = t, Width = 210, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 };
-
-    StackPanel AddressRow(string label, string addr)
-    {
-        var copied = Ui.Muted("");
-        return Ui.Row(Label(label), new TextBlock { Text = addr, VerticalAlignment = VerticalAlignment.Center, MinWidth = 160 },
-            Ui.Btn("Copy", async () => { await TopLevel.GetTopLevel(this)!.Clipboard!.SetTextAsync(addr); copied.Text = "Copied"; }), copied);
-    }
 
     async Task Router(TextBlock status, int port, bool open)
     {
@@ -159,15 +232,18 @@ public class ShareTab : UserControl, IServerTab
         try
         {
             _publicIp ??= await Reach.PublicIp();
+            _reached = false;
             var host = Shared()!;
-            if (await Reach.CanJoinFromOutside(host, port)) { status.Text = $"✓ Yes! Friends can join at {Addr(host, port)}."; return; }
+            if (await Reach.CanJoinFromOutside(host, port)) { status.Text = $"✓ Friends can join at {Addr(host, port)}."; _reached = true; ShowPipes(); return; }
             if (host != _publicIp && await Reach.CanJoinFromOutside(_publicIp, port))
             {
                 status.Text = $"The server is reachable at {Addr(_publicIp, port)}, but not through {host}. Check that the domain's A record points to {_publicIp}.";
+                ShowPipes();
                 return;
             }
             status.Text = $"Couldn't get in from outside. Check that your router forwards TCP port {port} to {Reach.LanIp()}, and that Windows Firewall lets the server in " +
                           "(use the button below). The check service remembers results for about 5 minutes, so wait a bit after a fix.";
+            ShowPipes();
         }
         catch (Exception ex) { status.Text = $"Couldn't run the check: {ex.Message}"; }
     }
@@ -287,7 +363,7 @@ public class ShareTab : UserControl, IServerTab
     static void DiscordSection(StackPanel stack, ServerViewModel vm)
     {
         var e = vm.Entry;
-        stack.Children.Add(Ui.Heading("Discord"));
+        stack.Children.Add(Look.Title("Discord"));
         stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
         var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
         var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
@@ -304,5 +380,61 @@ public class ShareTab : UserControl, IServerTab
             }, true),
             Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
             status));
+    }
+}
+
+/// <summary>The pipes between this PC and the cards on both sides.</summary>
+class Pipes(Panel left, Panel middle, Panel right) : Control
+{
+    static readonly IBrush Good = new SolidColorBrush(Color.Parse("#8FE3CF")), Bad = new SolidColorBrush(Color.Parse("#FF7F6B"));
+    readonly List<Rect> _seen = [];
+    bool _broken;
+
+    public bool Broken { set { _broken = value; InvalidateVisual(); } }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        LayoutUpdated += Follow;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        LayoutUpdated -= Follow;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>Draws again when a card has moved.</summary>
+    void Follow(object? s, EventArgs e)
+    {
+        var now = left.Children.Concat(middle.Children).Concat(right.Children).Select(c => c.Bounds).Append(middle.Bounds).Append(right.Bounds).ToList();
+        if (now.SequenceEqual(_seen)) return;
+        _seen.Clear();
+        _seen.AddRange(now);
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext ctx)
+    {
+        foreach (var side in new[] { left, right })
+            for (int i = 0; i < side.Children.Count; i++)
+            {
+                var card = side.Children[i].Bounds;
+                var y = side.Bounds.Y + card.Center.Y;
+                // Pipes meet this PC spread around its middle.
+                var to = Math.Clamp(middle.Bounds.Center.Y + (i - (side.Children.Count - 1) / 2.0) * 70, middle.Bounds.Y + 30, Math.Max(middle.Bounds.Y + 30, middle.Bounds.Bottom - 30));
+                var (a, b) = side == left ? (side.Bounds.Right, middle.Bounds.X) : (side.Bounds.X, middle.Bounds.Right);
+                var bend = (a + b) / 2;
+                var bad = _broken && side == left && i == 0;
+                var line = new StreamGeometry();
+                using (var g = line.Open())
+                {
+                    g.BeginFigure(new Point(a, y), false);
+                    g.LineTo(new Point(bend, y));
+                    g.LineTo(new Point(bend, to));
+                    g.LineTo(new Point(b, to));
+                }
+                ctx.DrawGeometry(null, new Pen(bad ? Bad : Good, 10, bad ? new DashStyle([1.6, 1.2], 0) : null, lineJoin: PenLineJoin.Miter), line);
+            }
     }
 }

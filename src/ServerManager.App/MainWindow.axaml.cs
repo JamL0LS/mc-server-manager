@@ -164,12 +164,12 @@ public partial class MainWindow : Window
     Control MakePage(int i) => i switch
     {
         Biome.Today => new TodayPage(),
-        Biome.Console => new Views(("Console", new ConsoleView(), null), ("Logs", new LogsTab(), null)),
+        Biome.Console => new ConsoleView(),
         Biome.Lag => new LagPage(),
         Biome.Players => new PlayersTab(),
         Biome.World => new WorldsTab(),
         Biome.Mods => new Views(("Mods", new ContentTab { IsModsTab = true }, s => s.HasMods), ("Datapacks", new ContentTab(), null), ("Mod settings", new ConfigTab(), s => s.HasMods)),
-        Biome.Events => new AutomationTab(),
+        Biome.Events => new EventsPage(),
         Biome.Connect => new ShareTab(),
         _ => new SettingsTab(),
     };
@@ -200,7 +200,7 @@ public partial class MainWindow : Window
             MoveLit(true);
             Land.Show(page, Tabs.Children[page].Bounds.Center.X + Nav.Bounds.X + 20);
         }
-        if (view != null) (_pages[page]!.Child as Views)?.Pick(view);
+        if (view != null) (_pages[page]!.Child as IPick)?.Pick(view);
     }
 
     void Leave(ThemeVariantScope p, double x)
@@ -290,10 +290,7 @@ public partial class MainWindow : Window
         var box = new Border { Child = content, Width = width, Padding = new Thickness(12), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2),
             RenderTransform = new ScaleTransform(.92, .92), RenderTransformOrigin = new RelativePoint(.5, 0, RelativeUnit.Relative), Opacity = 0 }
             .Paint(Border.BackgroundProperty, "Card").Paint(Border.BorderBrushProperty, "Ink");
-        var scope = new ThemeVariantScope { Child = box };
-        Biome.Current.Dress(scope);
-        scope.Paint(ForegroundProperty, "Ink");
-        Avalonia.Controls.Documents.TextElement.SetForeground(scope, new SolidColorBrush(Biome.Current.Color(Biome.Current.Ink)));
+        var scope = Look.Scope(Biome.Current, box);
         var f = new Flyout { Content = scope, Placement = PlacementMode.Bottom };
         f.FlyoutPresenterTheme = new Avalonia.Styling.ControlTheme(typeof(FlyoutPresenter))
         {
@@ -385,24 +382,27 @@ public partial class MainWindow : Window
     public Version? UpdateReady => _release?.Version;
 
     /// <summary>The part of Settings about the app itself.</summary>
-    public Control AppSection()
+    public StackPanel AppSection()
     {
         Ui.Detach(_updateStatus);
         _updateStatus.VerticalAlignment = VerticalAlignment.Center;
         _updateButton = Ui.Btn("", () => _ = UpdateApp());
         ShowUpdateButton();
-        return new StackPanel { Spacing = 6, Children =
+        var volume = new ComboBox { ItemsSource = Sounds.Levels, SelectedIndex = AppSettings.Current.Volume, MinWidth = 100 };
+        volume.SelectionChanged += (_, _) => { AppSettings.Current.Volume = volume.SelectedIndex; AppSettings.Current.Save(); ShowSound(); };
+        return new StackPanel { Spacing = 8, Children =
         {
-            Ui.Heading("This app"),
-            Ui.Row(Ui.Btn("Phone panel", () => _ = PhonePanelWindow.Show(this, Vm)), _updateButton, _updateStatus),
-            Ui.Muted($"MC Server Manager v{AppUpdate.Current}. Font: Minecraftia by Andrew Tyler (andrewtyler.net), Creative Commons Attribution Share Alike, moved onto the text line for this app."),
+            Look.Row("phone", "Phone panel", "Control your servers from your phone", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
+            Look.Row("undo", "App updates", $"You have v{AppUpdate.Current}", _updateStatus, _updateButton),
+            Look.Row("bell", "Sounds", "Each page has its own block sound", volume),
+            Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), Creative Commons Attribution Share Alike, moved onto the text line for this app."),
         } };
     }
 
     void ShowUpdateButton()
     {
         if (_updateButton == null) return;
-        _updateButton.Content = _release == null ? "Check for updates" : $"Update to v{_release.Version}";
+        _updateButton.Content = _release == null ? "Check now" : $"Update to v{_release.Version}";
         _updateButton.Classes.Set("accent", _release != null);
     }
 

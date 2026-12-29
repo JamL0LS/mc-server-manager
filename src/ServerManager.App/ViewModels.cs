@@ -70,7 +70,12 @@ public partial class ServerViewModel : ObservableObject
     public string CrashText { get; private set; } = "";
     /// <summary>The latest thing worth knowing, shown in the command bar.</summary>
     [ObservableProperty] private string _lastNote = "";
+    /// <summary>What the server uses now: CPU in percent, memory in GB.</summary>
+    public double Cpu { get; private set; }
+    public double RamGb { get; private set; }
     [ObservableProperty] private string _usageText = "";
+    /// <summary>Settings changed since the server started. They count once it restarts.</summary>
+    public HashSet<string> WaitingForRestart { get; } = [];
     /// <summary>A long job (backup, restore, export) in progress, shown in the header from any tab.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsBusy))] private string _busyText = "";
     [ObservableProperty] private double _busyPercent;
@@ -101,6 +106,7 @@ public partial class ServerViewModel : ObservableObject
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
         {
+            if (Process.State is ServerState.Stopped or ServerState.Starting) WaitingForRestart.Clear();
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(PlayingText));
             OnPropertyChanged(nameof(StatusBrush));
@@ -140,13 +146,14 @@ public partial class ServerViewModel : ObservableObject
 
     void UpdateUsage()
     {
-        if (Process.Usage() is not { } u) { UsageText = ""; _lastUsage = null; return; }
+        if (Process.Usage() is not { } u) { Cpu = RamGb = 0; UsageText = ""; _lastUsage = null; return; }
         var now = DateTime.Now;
         var cpu = _lastUsage is { } last
             ? (u.Cpu - last.Cpu).TotalMilliseconds / (now - last.At).TotalMilliseconds / Environment.ProcessorCount * 100
             : 0;
         _lastUsage = (u.Cpu, now);
-        UsageText = $"CPU {Math.Clamp(cpu, 0, 100):0}%  ·  RAM {u.Ram / 1073741824.0:0.0} GB";
+        (Cpu, RamGb) = (Math.Clamp(cpu, 0, 100), u.Ram / 1073741824.0);
+        UsageText = $"CPU {Cpu:0}%  ·  RAM {RamGb:0.0} GB";
     }
 
     void Flush()

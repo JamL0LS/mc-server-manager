@@ -51,6 +51,7 @@ class TodayPage : UserControl, IServerTab
         {
             var b = Ui.Btn(text, a, accent);
             b.Classes.Add("round");
+            if (!accent) b.Classes.Add("card");
             b.IsEnabled = enabled;
             b.Margin = new Thickness(0, 0, 10, 10);
             buttons.Children.Add(b);
@@ -93,7 +94,7 @@ class TodayPage : UserControl, IServerTab
             foreach (var (n, i) in on.Take(6).Select((n, i) => (n, i)))
             {
                 if (i > 0) parts.Add(i == on.Count - 1 ? "and" : ",");
-                parts.Add(new Link(n, Biome.Players));
+                parts.Add(new Link(n, Biome.Players, n));
             }
             if (on.Count > 6) parts.Add($"and {on.Count - 6} more");
             parts.Add(on.Count == 1 ? "is playing." : "are playing.");
@@ -145,6 +146,7 @@ class WelcomePage : UserControl
     {
         var buttons = Ui.Row(Ui.Btn("New server", () => _ = w.NewServer(), true), Ui.Btn("Install a modpack", () => _ = w.NewModpack()), Ui.Btn("Import a server folder", () => _ = w.Import()));
         foreach (var b in buttons.Children) b.Classes.Add("round");
+        foreach (var b in buttons.Children.Skip(1)) b.Classes.Add("card");
         Content = new StackPanel { Spacing = 16, Margin = new Thickness(56, 20, 24, 16), Children =
         {
             new TextBlock { Text = "You don't have a server yet.", FontSize = 32, TextWrapping = TextWrapping.Wrap },

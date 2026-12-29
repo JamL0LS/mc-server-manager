@@ -131,20 +131,30 @@ public static class PhonePanel
         return HttpResp.Text(200, "OK");
     }
 
-    const string Style = """
+    /// <summary>The app's font, inside the page, so a phone needs nothing else.</summary>
+    static string Font()
+    {
+        using var s = Avalonia.Platform.AssetLoader.Open(new Uri("avares://MCServerManager/Assets/Minecraftia-Regular.ttf"));
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return Convert.ToBase64String(ms.ToArray());
+    }
+
+    static readonly string Style = $$"""
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
-        body{margin:0;font-family:system-ui,sans-serif;background:#2A1D15;color:#F3E5D0}
-        header{padding:14px 16px;background:#33241A;font-size:20px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+        @font-face{font-family:Minecraftia;src:url(data:font/ttf;base64,{{Font()}})}
+        body{margin:0;font-family:Minecraftia,system-ui,sans-serif;background:#0B4F5C;color:#F1FFFB}
+        header{padding:14px 16px;background:#083943;font-size:24px;display:flex;justify-content:space-between;align-items:center}
         main{padding:12px;max-width:760px;margin:auto}
-        .card{background:#3B2A1E;border-radius:10px;padding:12px;margin-bottom:12px}
-        .name{font-size:18px;font-weight:600}.muted{opacity:.7;font-size:13px}
-        button,input{font:inherit;border-radius:8px;border:1px solid #6b4c36;background:#4A3426;color:#F3E5D0;padding:9px 14px}
-        button.accent{background:#C08552;border-color:#C08552;color:#1d140e}
+        .card{background:#083943;border-radius:10px;padding:12px;margin-bottom:12px}
+        .name{font-size:16px}.muted{opacity:.75;font-size:12px}
+        button,input{font:inherit;border-radius:8px;border:1px solid #2F8F98;background:#0B4F5C;color:#F1FFFB;padding:9px 14px}
+        button.accent{background:#F3DFA2;border-color:#F3DFA2;color:#083943}
         .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
         .dot{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:6px}
-        pre{background:#1d140e;border-radius:8px;padding:8px;height:300px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:10px 0 0}
-        .Warn{color:#f0c060}.Error{color:#ff7b6b}.Chat{color:#9fe08a}.Manager{color:#d9a46f}
+        pre{background:#07171D;border-radius:8px;padding:8px;height:300px;overflow:auto;font-size:12px;white-space:pre-wrap;margin:10px 0 0}
+        .Warn{color:#E8C45A}.Error{color:#FF8579}.Chat{color:#3FD8C6}.Manager{color:#7FB8F0}
         input.cmd{flex:1;min-width:0}
         </style>
         """;

@@ -1,20 +1,19 @@
-# Test report: stage 1
-`dotnet test`: 63 passed, 0 failed (5 new). The trimmed release build starts on Linux without errors.
+# Test report: stage 2
+`dotnet test`: 66 passed, 0 failed (3 new).
 
-Looked at in screenshots: the nine pages at 1280x800, and most of them at 820x560, 960x620 and 1920x1080, with a running, a stopped and no server; the server and sound menus; New server, Import and Remove windows; the tab animation. The running server was a stand-in.
+Looked at in screenshots: the nine pages at 1280x800, 820x560 and 1920x1080 with a stand-in running server, all pages with a stopped one, the world map with made-up land, and the pop-up windows except the phone panel's setup window. The phone panel's web page was looked at in a browser, without servers in it.
 
-## Plan checks
-| Check | Result |
-|---|---|
-| Every v0.7.8 feature works from its new page | Labels and menu items compared with v0.7.8 and all found; not clicked through |
-| Existing server list opens unchanged | Not tested on a real list; its format did not change |
-| Minecraft textures, drawn fallback, setting | Stage 3 |
-| Text readable at the smallest window size (820x560) | Yes for the pages looked at (Console, Mods, Connect, Settings); lists scroll |
-| No Mojang files in the project or .exe | Yes |
+Tried by script: loading every page repeatedly, saving settings (the other lines in server.properties stay), switching a mod off, adding events and switching one off.
+
+## Not tested
+- A real server: player switches, kick, private message, backups and bringing one back.
+- Modrinth, version lists and player faces, which can't be reached from the build machine.
+- Dropping files on the Mods page.
 
 ## Try on the PC (use a new test server)
-1. Open the app and click through all nine tabs. Do they blend smoothly?
-2. Do you hear the sounds, and does each volume level sound right?
-3. Drag, resize, maximise and minimise the window.
-4. Make a new server, start it, send `say hello` from the bottom bar, then stop it.
-5. In Settings, change the memory and restart the app. Is it remembered?
+1. World: start and stop a new server once. Does the map draw?
+2. World: back up, then stop the server and use that backup.
+3. Players: join, then use the operator switch and send yourself a message.
+4. Mods: drop a .jar on the page and switch it off and on.
+5. Events: add a message for a minute from now.
+6. Settings: change the memory and difficulty. Does the restart banner show?

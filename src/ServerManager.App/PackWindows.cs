@@ -49,6 +49,21 @@ static class Win
         return w;
     }
 
+    /// <summary>A small window, as tall as what's in it.</summary>
+    public static Window Small(string title, Control content, int width = 480)
+    {
+        var w = Make(title, width, content);
+        (w.Height, w.MinHeight, w.SizeToContent, w.CanResize) = (double.NaN, 0, SizeToContent.Height, false);
+        return w;
+    }
+
+    public static StackPanel Buttons(params Control[] buttons)
+    {
+        var p = Ui.Row(buttons);
+        (p.HorizontalAlignment, p.Spacing) = (HorizontalAlignment.Right, 8);
+        return p;
+    }
+
     public static string Downloads(long n) => n >= 1_000_000 ? $"{n / 1_000_000.0:0.#}M" : n >= 1000 ? $"{n / 1000.0:0.#}k" : n.ToString();
 
     public static Border Card(Control child) => new Border
