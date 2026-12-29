@@ -39,6 +39,7 @@ public partial class MainWindow : Window
         {
             AppUpdate.CleanUp();
             PhonePanel.Apply(Vm);
+            if (Vm.Hub != null) ShowHub(true); // the app opens on the hub
             try { if (await AppUpdate.Check() is { } r) ShowUpdate(r); } catch (Exception) { } // offline: stay quiet
         };
         DataContextChanged += (_, _) =>
@@ -125,6 +126,9 @@ public partial class MainWindow : Window
         SoundButton.Click += (_, _) => SoundMenu();
         PowerButton.Click += (_, _) => _ = Power();
         ShowSound();
+        HubButton.Foreground = _barInk;
+        HubButton.Content = Look.Icon("home", 20);
+        HubButton.Click += (_, _) => ShowHub(_hub == null);
 
         // Keyboard: Ctrl+1 to Ctrl+0 and Ctrl+Tab change page. Anything done by key skips the movement.
         AddHandler(KeyDownEvent, (_, e) =>
@@ -162,7 +166,7 @@ public partial class MainWindow : Window
     void FitTabs()
     {
         if (_tabsWidth == 0) { Tabs.Measure(Size.Infinity); _tabsWidth = Tabs.DesiredSize.Width; }
-        var names = _tabsWidth < ClientSize.Width - 40 - 190 - 150;
+        var names = _tabsWidth < ClientSize.Width - 40 - 190 - 194;
         foreach (var (row, tabs) in new[] { (true, Tabs), (false, LitTabs) })
             for (int i = 0; i < tabs.Children.Count; i++)
             {
@@ -322,6 +326,24 @@ public partial class MainWindow : Window
         _shown.SendCommand.Execute(null);
         Sounds.Play("send");
         Go(Biome.Console, "Console"); // so the answer is in view
+    }
+
+    // ---- the hub
+
+    ThemeVariantScope? _hub;
+
+    /// <summary>The hub page lies over the server pages.</summary>
+    public void ShowHub(bool show)
+    {
+        if (_hub != null) { Frame.Children.Remove(_hub); _hub = null; }
+        if (!show) { if (_page >= 0) Fill(_pages[_page]!); return; }
+        var biome = Biome.All[Biome.World];
+        var page = new HubPage(Vm, () => ShowHub(false));
+        _hub = Look.Scope(biome, new Border { Child = page, Background = new SolidColorBrush(biome.Color(biome.Bg)) });
+        Grid.SetRow(_hub, 1);
+        Grid.SetRowSpan(_hub, 3);
+        _hub.ZIndex = 5;
+        Frame.Children.Add(_hub);
     }
 
     // ---- menus
@@ -535,7 +557,7 @@ public partial class MainWindow : Window
 
     async Task ChangeVersion(ServerViewModel s)
     {
-        if (await UpdateWindow.Show(this, s.Entry)) { Vm.Save(); s.Refresh(); ShowServer(); }
+        if (await UpdateWindow.Show(this, s.Entry)) { s.Entry.Protocol = 0; Vm.Save(); s.Refresh(); ShowServer(); }
     }
 
     async Task Remove(ServerViewModel s)

@@ -32,6 +32,11 @@ public class ServerEntry
     /// <summary>Paper only: Geyser and Floodgate were set up, so phones and consoles can join.</summary>
     public bool Crossplay { get; set; }
 
+    /// <summary>This is the hub world that leads to the other servers.</summary>
+    public bool IsHub { get; set; }
+    /// <summary>The protocol number the server answered with when it last ran, 0 before that.</summary>
+    public int Protocol { get; set; }
+
     /// <summary>Short name on the one-address front door, or "" when the server isn't on it.</summary>
     public string DoorName { get; set; } = "";
     /// <summary>The server.properties values from before the front door, put back when it's turned off.</summary>

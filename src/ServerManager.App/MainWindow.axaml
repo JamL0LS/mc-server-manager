@@ -6,7 +6,7 @@
         Title="MC Server Manager" Icon="/Assets/app.ico" Width="1280" Height="800" MinWidth="820" MinHeight="560"
         ExtendClientAreaToDecorationsHint="True" ExtendClientAreaChromeHints="NoChrome" ExtendClientAreaTitleBarHeightHint="34">
   <Panel x:Name="Root" Margin="{Binding $parent[Window].OffScreenMargin}">
-    <Grid RowDefinitions="34,60,*,128">
+    <Grid x:Name="Frame" RowDefinitions="34,60,*,128">
       <!-- Window bar -->
       <Border x:Name="TitleBar" Background="Transparent">
         <Grid ColumnDefinitions="*,Auto">
@@ -42,6 +42,7 @@
           <Border x:Name="Lit" IsHitTestVisible="False"><StackPanel x:Name="LitTabs" Orientation="Horizontal" Spacing="2" /></Border>
         </Panel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <Button x:Name="HubButton" Classes="flat ownsound" Width="40" Height="40" Padding="0" HorizontalContentAlignment="Center" AutomationProperties.Name="Hub" ToolTip.Tip="Your hub" />
           <Button x:Name="SoundButton" Classes="flat ownsound" Width="40" Height="40" Padding="0" HorizontalContentAlignment="Center" AutomationProperties.Name="Sounds" ToolTip.Tip="Sounds" />
           <Button x:Name="PowerButton" Classes="flat ownsound" Height="40" MinWidth="84" Padding="16,0" BorderThickness="2" CornerRadius="8" HorizontalContentAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8">
