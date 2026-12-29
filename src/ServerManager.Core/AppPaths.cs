@@ -65,6 +65,9 @@ public class AppSettings
     /// <summary>Id of the server that gets people who type just the shared address.</summary>
     public string DoorDefault { get; set; } = "";
 
+    /// <summary>Set once the user turns on the 3D map, which needs them to accept Mojang's EULA.</summary>
+    public bool Map3dAccepted { get; set; }
+
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
     public static AppSettings Current => _current ??= Load();
