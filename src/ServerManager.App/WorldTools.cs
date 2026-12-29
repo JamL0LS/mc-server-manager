@@ -354,50 +354,87 @@ static class WorldTools
     public static async Task ResourcePack(Window owner, ServerViewModel vm)
     {
         var e = vm.Entry;
-        var app = AppSettings.Current;
-        var port = Number("Pack port", app.PackPort);
         var status = Look.Text("");
         var state = Look.Text("");
         var remove = Ui.Btn("Stop handing it out", () => { });
+        Button choose = null!;
         Window win = null!;
 
         void Show()
         {
             var url = PropertiesFile.Load(System.IO.Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "resource-pack").Value ?? "";
-            var on = PackHost.IsHosting(e);
-            remove.IsVisible = on;
-            state.Text = on ? $"This app hands out your pack at {url}" : url == "" ? "No pack yet." : $"Players now get the pack at {url}. Choosing a file replaces that.";
+            remove.IsVisible = url != "";
+            state.Text = url == "" ? "No pack yet."
+                : PackHost.IsHosting(e) ? (e.DoorName != "" ? "This app sends your pack." : "Players can't get your pack. Choose it again.")
+                : url.StartsWith("https://cdn.modrinth.com/") ? "Players download it from Modrinth."
+                : $"Players get the pack at {url}.";
         }
 
         async Task Choose()
         {
-            if (!int.TryParse(port.Text, out var n) || n is < 1024 or > 65535) { status.Text = "The port must be between 1024 and 65535."; return; }
             var files = await win.StorageProvider.OpenFilePickerAsync(new()
             { Title = "Choose a resource pack", FileTypeFilter = [new FilePickerFileType("Resource pack") { Patterns = ["*.zip"] }] });
             if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
             status.Text = "Preparing...";
-            try
-            {
-                var host = await Host(e) ?? throw new IOException("Couldn't find your public address. Set your own address on the Connect page.");
-                await Task.Run(() => PackHost.Set(e, path, host, n));
-                app.PackPort = n;
-                app.Save();
-                status.Text = vm.IsStopped ? "Ready." : "Ready. Restart the server so it tells players.";
-            }
+            choose.IsEnabled = false;
+            try { status.Text = await Hand(win, vm, path); }
             catch (Exception x) { status.Text = $"Failed: {x.Message}"; }
+            choose.IsEnabled = true;
             Show();
         }
 
-        remove.Click += (_, _) => { PackHost.Remove(e); status.Text = vm.IsStopped ? "Stopped." : "Stopped. Restart the server so it stops asking players."; Show(); };
+        choose = Ui.Btn("Choose a pack...", () => _ = Choose(), true);
+        remove.Click += (_, _) => { PackHost.SetLink(e, "", ""); status.Text = vm.IsStopped ? "Stopped." : "Stopped. Restart the server so it stops asking players."; Show(); };
         Show();
         win = Win.Small("Resource pack", Page(
             Look.Title("Resource pack"),
-            Ui.Muted("Offered to players on join, sent by this app, so keep it open. Friends elsewhere need the port below forwarded."),
+            Ui.Muted("Players have nothing to set up."),
             state,
-            Ui.Row(Label("Port"), port, Ui.Btn("Choose a pack...", () => _ = Choose(), true), remove),
+            Ui.Row(choose, remove),
             status,
             Win.Buttons(Ui.Btn("Close", () => win.Close()))), 560);
         await win.ShowDialog(owner);
+    }
+
+    /// <summary>Gets the chosen pack to players in whichever way needs the least, and says what happened.</summary>
+    static async Task<string> Hand(Window win, ServerViewModel vm, string path)
+    {
+        var e = vm.Entry;
+        var restart = () => vm.IsStopped ? "Ready." : "Ready. Restart the server so it tells players.";
+        var sha = await Task.Run(() => PackHost.Check(path));
+        try
+        {
+            var known = await Modrinth.ByHashes([sha]).WaitAsync(TimeSpan.FromSeconds(10));
+            if (known.Values.SelectMany(v => v.Files).FirstOrDefault(f => f.Sha1 == sha) is { } file)
+            {
+                PackHost.SetLink(e, file.Url, sha);
+                return restart() + " Players download it from Modrinth.";
+            }
+        }
+        catch (Exception x) when (x is HttpRequestException or TaskCanceledException or TimeoutException or System.Text.Json.JsonException) { } // send it ourselves
+
+        var host = await Host(e) ?? throw new IOException("Couldn't find your public address. Set your own address on the Connect page.");
+        var main = (MainViewModel)MainWindow.Open!.DataContext!;
+        if (e.DoorName == "")
+        {
+            if (!vm.IsStopped) return "Stop the server, then choose the pack again.";
+            var lead = main.Servers.FirstOrDefault(s => s.Entry.DoorName != "" && main.IsDoorDefault(s));
+            var name = DoorRules.ShortName(vm.Name) is { Length: > 0 } n ? n : "server";
+            for (int i = 2; main.Servers.Any(o => o.Entry.DoorName == name); i++) name = $"{DoorRules.ShortName(vm.Name)}-{i}";
+            if (await Dialogs.Choose(win, "Send it through the game's port?",
+                    "This pack isn't on Modrinth, so the app sends it on your game port by turning on One address. " +
+                    "Friends can then only join while this app is open (or in the tray)." +
+                    (lead == null ? " Your address stays the same." : $" Your plain address already leads to {lead.Name}, so friends reach this one at {name}.your-domain."),
+                    "Turn it on", "Cancel") != 0) return "Nothing was changed.";
+            if (!vm.IsStopped) return "The server started. Nothing was changed.";
+            DoorRules.Connect(e, name, main.Servers.Select(s => s.Entry));
+            if (lead == null) { AppSettings.Current.DoorDefault = e.Id; AppSettings.Current.Save(); }
+            vm.SaveEntry();
+            vm.Refresh();
+        }
+        await Task.Run(() => PackHost.Set(e, path, host));
+        main.ApplyDoor();
+        return main.DoorError != "" ? main.DoorError : restart();
     }
 
     /// <summary>The address friends use: the server's own, else the public IP.</summary>

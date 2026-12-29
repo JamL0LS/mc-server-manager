@@ -111,3 +111,36 @@ public class PartyTests
         Assert.False(new ScheduledTask { Once = T }.IsDue(T.AddHours(1)));
     }
 }
+
+public class DiscordPictureTests
+{
+    [Fact]
+    public void CodesBecomeWordsAndPicturesAreListed()
+    {
+        var m = DiscordChat.Parse("""[{"id":"1","content":"hi <@42> <:pog:123456789012345678>","mentions":[{"id":"42","username":"ann"}],"author":{"username":"bob"},"attachments":[{"content_type":"image/jpeg","proxy_url":"https://media.discordapp.net/attachments/1/2/a.jpg?ex=1","width":1000,"height":500,"filename":"a.jpg"}]}]""")[0];
+        Assert.Equal("hi @ann :pog: [picture]", m.Text);
+        Assert.Equal(["https://cdn.discordapp.com/emojis/123456789012345678.png?size=32", "https://media.discordapp.net/attachments/1/2/a.jpg?ex=1&format=png&width=128&height=64"], m.Pictures);
+        Assert.All(m.Pictures, p => Assert.True(ChatPictures.Allowed(p)));
+        Assert.False(ChatPictures.Allowed("https://example.com/a.png"));
+    }
+
+    [Fact]
+    public void OnlyALoneEmojiIsDrawn()
+    {
+        Assert.Equal(2, ChatPictures.OnlyEmoji("\U0001F600 \u2764\uFE0F").Count);
+        Assert.Empty(ChatPictures.OnlyEmoji("nice \U0001F600"));
+        Assert.EndsWith("/2764.png", ChatPictures.EmojiUrl("\u2764\uFE0F"));
+        Assert.Equal("\U0001F44D", DiscordChat.Clean("\U0001F44D\U0001F3FD\uFE0F"));
+    }
+
+    [Fact]
+    public void APictureBecomesRowsOfColouredBlocks()
+    {
+        // 2 x 1: a red dot and a see-through one.
+        var row = Assert.Single(ChatPictures.Rows(2, 1, [255, 0, 0, 255, 0, 0, 0, 0], 32, 16));
+        var parts = JsonNode.Parse(row["tellraw @a ".Length..])!.AsArray();
+        Assert.Equal("#ff0000", (string)parts[1]!["color"]!);
+        Assert.Equal(4, parts.Count); // "", the block, and a plain plus a bold space
+        Assert.Equal(16, ChatPictures.Rows(64, 64, new byte[64 * 64 * 4], 32, 16).Count);
+    }
+}

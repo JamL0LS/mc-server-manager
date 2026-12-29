@@ -19,13 +19,18 @@ static class DoorWindow
         var status = Look.Text("");
         Window win = null!;
 
-        void Save()
+        async void Save()
         {
             var want = on.IsChecked == true;
             var label = DoorRules.ShortName(name.Text ?? "");
             if (want && label == "") { status.Text = "Give it a short name, using letters or numbers."; return; }
             if (want && main.Servers.Any(s => s != vm && s.Entry.DoorName == label)) { status.Text = "Another server already has that name."; return; }
             if (want != (e.DoorName != "") && !vm.IsStopped) { status.Text = "Stop the server first."; return; }
+            if (!want && PackHost.IsHosting(e))
+            {
+                if (await Dialogs.Choose(win, "Stop handing out the resource pack?", "Players would stop getting this server's resource pack.", "Turn it off anyway", "Cancel") != 0 || !vm.IsStopped) return;
+                PackHost.Remove(e);
+            }
             try
             {
                 if (want) DoorRules.Connect(e, label, main.Servers.Select(s => s.Entry));

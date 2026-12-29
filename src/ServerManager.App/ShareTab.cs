@@ -95,6 +95,7 @@ public class ShareTab : UserControl, IServerTab
             Ui.Btn(e.DiscordWebhook == "" && !e.HasDiscordBot ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
         _right.Children.Add(Node("search", "In the server list", null, Ui.Btn("Change how it looks", () => _ = LookWindow())));
         var pack = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).LastOrDefault(p => p.Key == "resource-pack").Value ?? "";
+        if (!e.IsHub) // the hub brings its own pack
         _right.Children.Add(Node("file", "Resource pack", Look.Text(pack == "" ? "None" : "Sent to players on join."), Ui.Btn(pack == "" ? "Add a pack" : "Change pack", async () => { await WorldTools.ResourcePack(Ui.Owner(this), vm); Load(vm); }),
             Ui.Btn("More pack settings", () => MainWindow.Open!.Go(Biome.Settings, "Resource pack"))));
         ShowPipes();
@@ -424,7 +425,7 @@ public class ShareTab : UserControl, IServerTab
     {
         var e = vm.Entry;
         stack.Children.Add(Look.Title("Discord"));
-        stack.Children.Add(Ui.Muted("Posts starts, stops and crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
+        stack.Children.Add(Ui.Muted("Posts starts, stops and crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL. A webhook shows player faces in chat; with the bot too, use the same channel."));
         var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
         var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
         var status = Ui.Muted("");
@@ -438,7 +439,7 @@ public class ShareTab : UserControl, IServerTab
                 if (url != "" && !url.StartsWith("https://")) { status.Text = "That doesn't look like a webhook link."; return; }
                 e.DiscordWebhook = url; e.DiscordJoins = joins.IsChecked == true; vm.SaveEntry(); status.Text = "Saved.";
             }, true),
-            Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
+            Ui.Btn("Send test message", async () => { status.Text = await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**") ? "Sent. Check your Discord channel." : "Discord didn't take it. Check the link."; }),
             status));
 
         stack.Children.Add(Ui.Heading("Two-way chat"));
@@ -472,7 +473,7 @@ public class ShareTab : UserControl, IServerTab
                 said.Text = problem == "" ? "Sent. Check your Discord channel." : problem;
             })));
         stack.Children.Add(said);
-        stack.Children.Add(Ui.Muted("The bot also posts server notices. Its token is stored unencrypted on this PC."));
+        stack.Children.Add(Ui.Muted("The bot also posts server notices, and Discord emoji and images are drawn in game. Its token is stored unencrypted on this PC."));
     }
 }
 

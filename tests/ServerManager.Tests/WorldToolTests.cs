@@ -174,23 +174,27 @@ public class WorldToolTests : IDisposable
     }
 
     [Fact]
-    public async Task Pack_host_serves_only_the_chosen_pack()
+    public async Task A_pack_is_fetched_through_the_front_door()
     {
         var zip = Path.Combine(_e.Folder, "pack.zip");
         using (var z = ZipFile.Open(zip, ZipArchiveMode.Create)) z.CreateEntry("pack.mcmeta");
         Put("server.properties", "motd=hi\n"u8.ToArray());
-        var port = Ports.NextFree(29100, []);
-        PackHost.Set(_e, zip, "play.example.com:25565", port);
-        var url = PropertiesFile.Load(Path.Combine(_e.Folder, "server.properties")).Single(p => p.Key == "resource-pack").Value;
-        Assert.StartsWith($"http://play.example.com:{port}/pack/", url);
+        string Url() => PropertiesFile.Load(Path.Combine(_e.Folder, "server.properties")).Single(p => p.Key == "resource-pack").Value;
+
+        PackHost.Set(_e, zip, "play.example.com:25566");
+        Assert.StartsWith("http://play.example.com:25565/pack/", Url());
+        using var door = new FrontDoor(_ => Task.FromResult<Answer?>(null), _ => null, PackHost.Find);
+        door.Start(0);
         using var http = new HttpClient();
-        var local = $"http://127.0.0.1:{port}";
-        Assert.Equal(File.ReadAllBytes(zip), await http.GetByteArrayAsync(local + new Uri(url).AbsolutePath));
-        Assert.Equal(404, (int)(await http.GetAsync(local + "/server.properties")).StatusCode);
-        PackHost.Readdress(_e, "203.0.113.5", port);
+        var local = $"http://127.0.0.1:{door.LocalPort}" + new Uri(Url()).AbsolutePath;
+        Assert.Equal(File.ReadAllBytes(zip), await http.GetByteArrayAsync(local));
+        Assert.Equal(404, (int)(await http.GetAsync($"http://127.0.0.1:{door.LocalPort}/server.properties")).StatusCode);
+        PackHost.Readdress(_e, "203.0.113.5");
         Assert.True(PackHost.IsHosting(_e));
-        PackHost.Remove(_e);
+
+        PackHost.SetLink(_e, "https://cdn.modrinth.com/data/a/pack.zip", PackHost.Check(zip));
         Assert.False(PackHost.IsHosting(_e));
-        Assert.Equal(404, (int)(await http.GetAsync(local + new Uri(url).AbsolutePath)).StatusCode);
+        Assert.False(File.Exists(Path.Combine(_e.Folder, "resource-pack-host.zip")));
+        Assert.Equal(404, (int)(await http.GetAsync(local)).StatusCode);
     }
 }
