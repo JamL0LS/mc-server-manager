@@ -18,11 +18,35 @@ public partial class MainViewModel : ObservableObject
     {
         foreach (var e in ServerRegistry.Load()) Servers.Add(new ServerViewModel(e, Save, () => Servers));
         Selected = Servers.FirstOrDefault();
+        // The front door asks from its own threads; the answers come from the window's.
+        Door = new FrontDoor(
+            k => Dispatcher.UIThread.InvokeAsync(() => DoorRules.Decide(k, Connected, AppSettings.Current.DoorDefault)).GetTask(),
+            id => Servers.FirstOrDefault(s => s.Entry.Id == id)?.Entry);
+        ApplyDoor();
         // Checks scheduled tasks every second, so times with seconds run on the dot.
         new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
         {
-            foreach (var s in Servers) s.RunDueTasks(DateTime.Now);
+            ApplyDoor();
+            foreach (var s in Servers)
+            {
+                s.RunDueTasks(DateTime.Now);
+                s.TickSleep(Door.Playing(s.Entry.Id), DateTime.Now);
+            }
         }).Start();
+    }
+
+    public FrontDoor Door { get; }
+    /// <summary>Why the front door isn't listening although a server is on it, or "".</summary>
+    public string DoorError { get; private set; } = "";
+    List<ServerViewModel> Connected => Servers.Where(s => s.Entry.DoorName != "").ToList();
+    public bool IsDoorDefault(ServerViewModel vm) => DoorRules.Pick(Connected, "", AppSettings.Current.DoorDefault) == vm;
+
+    /// <summary>Listens on the shared port only while some server is on it.</summary>
+    public void ApplyDoor()
+    {
+        if (!Servers.Any(s => s.Entry.DoorName != "")) { Door.Dispose(); DoorError = ""; return; }
+        try { Door.Start(); DoorError = ""; }
+        catch (System.Net.Sockets.SocketException) { DoorError = "Port 25565 is in use by another program, so nobody can join through your one address. Close it, and the app takes over by itself."; }
     }
 
     public void Save() => ServerRegistry.Save(Servers.Select(s => s.Entry));
@@ -37,7 +61,9 @@ public partial class MainViewModel : ObservableObject
 
     public void Remove(ServerViewModel vm)
     {
+        DoorRules.Disconnect(vm.Entry); // an imported copy elsewhere must get its own port back
         Servers.Remove(vm);
+        ApplyDoor();
         Selected = Servers.FirstOrDefault();
         Save();
     }
@@ -47,7 +73,7 @@ public partial class MainViewModel : ObservableObject
             .Equals(Path.GetFullPath(folder).TrimEnd('/', '\\'), StringComparison.OrdinalIgnoreCase));
 }
 
-public partial class ServerViewModel : ObservableObject
+public partial class ServerViewModel : ObservableObject, IDoorServer
 {
     const int MaxLines = 5000;
     public ServerEntry Entry { get; }
@@ -108,6 +134,7 @@ public partial class ServerViewModel : ObservableObject
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
         {
+            if (Process.State == ServerState.Starting) _stayOff = false;
             if (Process.State is ServerState.Stopped or ServerState.Starting) WaitingForRestart.Clear();
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(PlayingText));
@@ -127,7 +154,11 @@ public partial class ServerViewModel : ObservableObject
         });
         Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
         {
-            if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, $"🔴 **{Entry.Name}** stopped."); return; }
+            // Only falling asleep leaves it wakeable: after a Stop, a crash or /stop it stays off.
+            var slept = _sleeping;
+            (_stayOff, _sleeping) = (!slept, false);
+            Refresh();
+            if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, slept ? $"💤 **{Entry.Name}** is asleep. Join to wake it." : $"🔴 **{Entry.Name}** stopped."); return; }
             var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
             CrashText = $"It crashed at {DateTime.Now:t}. {r.Summary}";
             _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
@@ -216,8 +247,35 @@ public partial class ServerViewModel : ObservableObject
         while (Lines.Count > MaxLines) Lines.RemoveAt(0);
     }
 
+    bool _stayOff, _sleeping;
+    readonly IdleClock _idle = new();
+
+    ServerState IDoorServer.State => Process.State;
+    public bool Asleep => Entry.SleepWhenEmpty && Entry.DoorName != "" && IsStopped && !_stayOff;
+    bool IDoorServer.Busy => IsBusy;
+    // Calcite and custom jars may never print the "Done" line, so for them the port decides.
+    public bool Ready => Process.State == ServerState.Running ||
+        Process.State == ServerState.Starting && Entry.Type is ServerType.Calcite or ServerType.CustomJar && !Ports.IsFree(Ports.ServerPort(Entry));
+
+    void IDoorServer.Wake(string player)
+    {
+        Log($"{player} is joining, so the server is waking up.");
+        if (StartCommand.CanExecute(null)) StartCommand.Execute(null);
+    }
+
+    public void TickSleep(int connections, DateTime now)
+    {
+        if (!Entry.SleepWhenEmpty || Entry.DoorName == "") return;
+        if (!_idle.Due(Ready && !IsBusy, Math.Max(connections, OnlinePlayers.Count), Entry.SleepMinutes, now) || _sleeping) return;
+        _sleeping = true;
+        Log($"Nobody has been on for {Entry.SleepMinutes} minutes, so the server is going to sleep.");
+        _ = Process.Stop();
+    }
+
     public void Refresh()
     {
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(PlayingText));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(Icon));
         OnPropertyChanged(nameof(HasIcon));
@@ -262,7 +320,7 @@ public partial class ServerViewModel : ObservableObject
         ServerState.Starting => "Starting",
         ServerState.Running => "Running",
         ServerState.Stopping => "Stopping",
-        _ => "Stopped",
+        _ => Asleep ? "Asleep" : "Stopped",
     };
 
     /// <summary>The line under the server's name.</summary>
@@ -329,12 +387,14 @@ public partial class ServerViewModel : ObservableObject
         }
         var port = Ports.ServerPort(Entry);
         var other = _all().FirstOrDefault(s => s != this && !s.IsStopped && Ports.ServerPort(s.Entry) == port);
-        if (other != null || !Ports.IsFree(port))
+        var door = port == DoorRules.Port && _all().Any(s => s.Entry.DoorName != "");
+        if (other != null || door || !Ports.IsFree(port))
         {
             var taken = _all().Where(s => s != this).Select(s => Ports.ServerPort(s.Entry));
             _suggestedPort = Ports.NextFree(port, taken);
             PortConflict = other != null
                 ? $"Port {port} is already used by \"{other.Name}\". Two servers can't share a port."
+                : door ? $"Port {port} is your one address. Give this server another port, or put it on the one address too."
                 : $"Port {port} is already in use by another program.";
             return;
         }
@@ -432,9 +492,9 @@ public partial class ServerViewModel : ObservableObject
         await Start();
     }
 
-    [RelayCommand(CanExecute = nameof(IsActive))] Task Stop() => Process.Stop();
+    [RelayCommand(CanExecute = nameof(IsActive))] Task Stop() { _sleeping = false; return Process.Stop(); }
     [RelayCommand(CanExecute = nameof(IsActive))] Task Restart() => Process.Restart();
-    [RelayCommand(CanExecute = nameof(IsActive))] void Kill() => Process.Kill();
+    [RelayCommand(CanExecute = nameof(IsActive))] void Kill() { _sleeping = false; Process.Kill(); }
 
     bool CanSend() => Process.State is ServerState.Running or ServerState.Starting && !string.IsNullOrWhiteSpace(CommandText);
 

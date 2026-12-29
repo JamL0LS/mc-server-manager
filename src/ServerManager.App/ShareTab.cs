@@ -47,7 +47,7 @@ public class ShareTab : UserControl, IServerTab
         if (_vm != vm) { _reached = null; _router.Text = _dns.Text = ""; _outside.Text = "Not checked yet."; }
         _vm = vm;
         var e = vm.Entry;
-        var port = Ports.ServerPort(e);
+        var port = DoorRules.PublicPort(e);
         if (e.Domain == "") e.Domain = _domainGuess(vm);
         if (_publicIp == null)
             _ = Task.Run(Reach.PublicIp).ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() => { _publicIp = t.IsCompletedSuccessfully ? t.Result : null; ShowAddress(); }));
@@ -62,12 +62,12 @@ public class ShareTab : UserControl, IServerTab
         icon.Child = picture;
         Ui.Detach(_address);
         if (_address.Parent is Grid old) old.Children.Remove(_address);
-        var copy = Look.Small("copy", "Copy the address", () => _ = Copy(Shared() is { } h ? Addr(h, port) : null, "Address copied."));
+        var copy = Look.Small("copy", "Copy the address", () => _ = Copy(Shared() is { } h ? Addr(JoinHost(h), port) : null, "Address copied."));
         (copy.CornerRadius, copy.Width, copy.Height, copy.HorizontalContentAlignment) = (new CornerRadius(20), 40, 40, HorizontalAlignment.Center);
         copy.Classes.Add("accent");
         var box = Look.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _address, Look.At(copy, 1) } }, 0, 20);
         box.Padding = new Thickness(16, 0, 0, 0);
-        var invite = Wide(Ui.Btn("Copy invite message", () => _ = Copy(Invite(e, Shared()), "Invite copied. Paste it to your friends."), true));
+        var invite = Wide(Ui.Btn("Copy invite message", () => _ = Copy(Invite(e, Shared() is { } s ? JoinHost(s) : null), "Invite copied. Paste it to your friends."), true));
         var change = Wide(Ui.Btn(e.Domain == "" ? "Use your own address" : "Change the address", () => _ = DomainWindow()));
         var card = new Border { Padding = new Thickness(20), CornerRadius = new CornerRadius(20), Child = new StackPanel { Spacing = 12, Children =
         {
@@ -89,6 +89,8 @@ public class ShareTab : UserControl, IServerTab
 
         // What goes out
         _right.Children.Clear();
+        _right.Children.Add(Node("home", "One address", Look.Text(DoorText(vm)),
+            Ui.Btn(e.DoorName == "" ? "Set up" : "Change", () => _ = OneAddress())));
         _right.Children.Add(Node("chat", "Discord", Look.Text(e.DiscordWebhook == "" ? "Can tell a channel when the server starts, stops or crashes." : e.DiscordJoins ? "Tells your channel about starts, stops, crashes and who joins." : "Tells your channel about starts, stops and crashes."),
             Ui.Btn(e.DiscordWebhook == "" ? "Set up" : "Choose what is sent", () => _ = DiscordWindow())));
         _right.Children.Add(Node("search", "In the server list", Look.Text("The picture and text friends see in Minecraft."), Ui.Btn("Change how it looks", () => _ = LookWindow())));
@@ -115,7 +117,29 @@ public class ShareTab : UserControl, IServerTab
         return Look.Card(p, 16, 12);
     }
 
-    void ShowAddress() => _address.Text = Shared() is { } h ? Addr(h, Ports.ServerPort(_vm!.Entry)) : "Looking up...";
+    void ShowAddress() => _address.Text = Shared() is { } h ? Addr(JoinHost(h), DoorRules.PublicPort(_vm!.Entry)) : "Looking up...";
+
+    /// <summary>A server on the one address that isn't the default is reached by name.address, which needs your own domain.</summary>
+    string JoinHost(string host) => _vm!.Entry is { DoorName: not "" } e && TopLevelVm(_vm)?.IsDoorDefault(_vm) == false && e.Domain != ""
+        ? $"{e.DoorName}.{host}" : host;
+
+    static string DoorText(ServerViewModel vm)
+    {
+        var e = vm.Entry;
+        var main = TopLevelVm(vm);
+        if (e.DoorName == "") return "Share one address between servers, and let this one sleep when empty.";
+        if (main?.DoorError is { Length: > 0 } error) return "⚠ " + error;
+        var who = main?.IsDoorDefault(vm) == true ? "Your plain address leads here."
+            : e.Domain != "" ? $"Reached at {e.DoorName}.{e.Domain} (add that name to your domain's DNS)."
+            : "⚠ Reaching it needs your own domain, or make it the one your plain address leads to.";
+        return who + (e.SleepWhenEmpty ? $" Sleeps after {e.SleepMinutes} empty minutes." : "") + " Friends can only join while this app is open.";
+    }
+
+    async Task OneAddress()
+    {
+        await DoorWindow.Show(Ui.Owner(this), TopLevelVm(_vm!)!, _vm!);
+        Load(_vm!);
+    }
 
     /// <summary>The pipe from outside turns coral and breaks up while friends can't get in.</summary>
     void ShowPipes() => _pipes.Broken = _reached == false;
@@ -160,7 +184,7 @@ public class ShareTab : UserControl, IServerTab
         var motd = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties")).FirstOrDefault(kv => kv.Key == "motd").Value ?? "";
         var plainMotd = string.Concat(Motd.Parse(motd).Select(p => p.Text));
         return $"Join my Minecraft server{(plainMotd == "" ? "" : $" \"{plainMotd}\"")}!\n" +
-               $"Address: {(host != null ? Addr(host, Ports.ServerPort(e)) : "(ask me)")}\n" +
+               $"Address: {(host != null ? Addr(host, DoorRules.PublicPort(e)) : "(ask me)")}\n" +
                $"Version: {e.Type} {e.McVersion}" + (e.Type is ServerType.Fabric or ServerType.NeoForge ? " (you need the same mods)" : "");
     }
 
@@ -170,8 +194,7 @@ public class ShareTab : UserControl, IServerTab
     readonly Func<ServerViewModel, string> _domainGuess = vm =>
         (TopLevelVm(vm)?.Servers.Select(s => s.Entry.Domain).FirstOrDefault(d => d != "")) ?? "";
 
-    static MainViewModel? TopLevelVm(ServerViewModel vm) =>
-        (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.MainWindow?.DataContext as MainViewModel;
+    static MainViewModel? TopLevelVm(ServerViewModel vm) => MainWindow.Open?.DataContext as MainViewModel;
 
     async Task SaveDomain(TextBox box, TextBlock status)
     {
@@ -228,13 +251,13 @@ public class ShareTab : UserControl, IServerTab
 
     async Task CheckOutside(TextBlock status, int port)
     {
-        if (_vm!.Process.State != ServerState.Running) { status.Text = "The server isn't running. Start it, wait for \"Done\" in the console, then check."; return; }
+        if (_vm!.Process.State != ServerState.Running && !_vm.Asleep) { status.Text = "The server isn't running. Start it, wait for \"Done\" in the console, then check."; return; }
         status.Text = "Asking mcsrvstat.us to connect from the internet...";
         try
         {
             _publicIp ??= await Reach.PublicIp();
             _reached = false;
-            var host = Shared()!;
+            var host = JoinHost(Shared()!);
             if (await Reach.CanJoinFromOutside(host, port)) { status.Text = $"✓ Friends can join at {Addr(host, port)}."; _reached = true; ShowPipes(); return; }
             if (host != _publicIp && await Reach.CanJoinFromOutside(_publicIp, port))
             {
