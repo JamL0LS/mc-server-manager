@@ -1,6 +1,6 @@
 namespace ServerManager.Core;
 
-public enum ServerType { Vanilla, Fabric, NeoForge, Calcite, CustomJar }
+public enum ServerType { Vanilla, Fabric, NeoForge, Calcite, CustomJar, Paper }
 
 public class ServerEntry
 {
@@ -30,6 +30,9 @@ public class ServerEntry
     public string Domain { get; set; } = "";
     public string DiscordWebhook { get; set; } = "";
     public bool DiscordJoins { get; set; } = true;
+
+    /// <summary>Paper only: Geyser and Floodgate were set up, so phones and consoles can join.</summary>
+    public bool Crossplay { get; set; }
 
     public string Summary => Type switch
     {

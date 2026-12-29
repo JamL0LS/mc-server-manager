@@ -85,6 +85,7 @@ public class ShareTab : UserControl, IServerTab
             Ui.Btn("Open port", () => _ = Router(_router, port, open: true)), Ui.Btn("Close port", () => _ = Router(_router, port, open: false)), Ui.Btn("Allow in Windows Firewall", () => _ = AllowFirewall(_router, port))));
         var lan = Addr(Reach.LanIp()?.ToString() ?? "localhost", port);
         _left.Children.Add(Node("home", "Same house", Look.Text($"Use {lan} on your own Wi-Fi, or localhost on this PC."), Ui.Btn("Copy it", () => _ = Copy(lan, "Address copied."))));
+        if (e.Type == ServerType.Paper) _left.Children.Add(Bedrock(e));
 
         // What goes out
         _right.Children.Clear();
@@ -249,13 +250,47 @@ public class ShareTab : UserControl, IServerTab
         catch (Exception ex) { status.Text = $"Couldn't run the check: {ex.Message}"; }
     }
 
-    async Task AllowFirewall(TextBlock status, int port)
+    Border Bedrock(ServerEntry e)
+    {
+        var port = Crossplay.Port(e);
+        var status = Look.Text("");
+        if (!e.Crossplay || !Crossplay.IsSetUp(e))
+            return Node("globe", "Phones and consoles", new StackPanel { Spacing = 6, Children = { Look.Text("Lets Bedrock players join with their own account. Adds the Geyser, Floodgate and ViaVersion plugins."), status } },
+                Ui.Btn("Set up Bedrock", () => _ = SetUpBedrock(e, status)));
+        var lan = $"{Reach.LanIp()?.ToString() ?? "localhost"}";
+        return Node("globe", "Phones and consoles", new StackPanel { Spacing = 6, Children = {
+                Look.Text($"Bedrock players join with port {port}. On your Wi-Fi the address is {lan}. From elsewhere, your router also has to send UDP port {port} to this PC."), status } },
+            Ui.Btn("Copy address and port", () => _ = Copy($"{Shared() ?? lan}  port {port}", "Bedrock address copied.")),
+            Ui.Btn("Allow in Windows Firewall", () => _ = AllowFirewall(status, port, "UDP")),
+            Ui.Btn("Update the plugins", () => _ = SetUpBedrock(e, status)));
+    }
+
+    bool _settingUp;
+
+    async Task SetUpBedrock(ServerEntry e, TextBlock status)
+    {
+        var vm = _vm!;
+        if (_settingUp) return;
+        if (!vm.IsStopped) { status.Text = "Stop the server first."; return; }
+        _settingUp = true;
+        try
+        {
+            await Crossplay.Setup(e, new Progress<string>(s => status.Text = s), new Progress<double>(), s => status.Text = s);
+            vm.SaveEntry();
+            if (_vm == vm) Load(vm);
+            vm.LastNote = "Bedrock is set up. Start the server, then phones and consoles can join.";
+        }
+        catch (Exception ex) { status.Text = $"Couldn't set it up: {ex.Message}"; }
+        finally { _settingUp = false; }
+    }
+
+    async Task AllowFirewall(TextBlock status, int port, string protocol = "TCP")
     {
         try
         {
-            var name = $"Minecraft server port {port}";
+            var name = $"Minecraft server port {port}" + (protocol == "UDP" ? " (Bedrock)" : "");
             var psi = new System.Diagnostics.ProcessStartInfo("netsh",
-                $"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol=TCP localport={port}")
+                $"advfirewall firewall add rule name=\"{name}\" dir=in action=allow protocol={protocol} localport={port}")
             { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden };
             using var p = System.Diagnostics.Process.Start(psi)!;
             await p.WaitForExitAsync();

@@ -123,6 +123,8 @@ public partial class ServerViewModel : ObservableObject
             // Chunks an interrupted run left force loaded would cost speed for good.
             if (Process.State == ServerState.Running && PregenStop == null) Pregen.Release(Entry, c => Process.Send(c, echo: false));
             if (Process.State == ServerState.Running) _ = Discord.Send(Entry.DiscordWebhook, $"🟢 **{Entry.Name}** is online.");
+            // Geyser writes its settings on its very first start, so point it at Floodgate then and have it read them again.
+            if (Process.State == ServerState.Running && Entry.Crossplay && Crossplay.UseFloodgate(Entry)) Process.Send("geyser reload");
             if (Process.State == ServerState.Stopped) { TpsText = ""; MsptHistory.Clear(); OnlinePlayers.Clear(); }
         });
         Process.Exited += (code, byUser) => Dispatcher.UIThread.Post(() =>
@@ -223,12 +225,13 @@ public partial class ServerViewModel : ObservableObject
         OnPropertyChanged(nameof(HasIcon));
     }
 
-    public bool HasMods => Entry.Type is not (ServerType.Vanilla or ServerType.Calcite);
+    public bool HasMods => Entry.Type is not (ServerType.Vanilla or ServerType.Calcite or ServerType.Paper);
+    public bool HasPlugins => Entry.Type == ServerType.Paper || Entry.Type == ServerType.CustomJar && Directory.Exists(Content.PluginsDir(Entry));
     public string TypeLetter => Entry.Type switch { ServerType.CustomJar => "J", var t => t.ToString()[..1] };
     public IBrush TypeBrush => new SolidColorBrush(Color.Parse(Entry.Type switch
     {
         ServerType.Vanilla => "#6FAE4A", ServerType.Fabric => "#C9A26B", ServerType.NeoForge => "#D9773F",
-        ServerType.Calcite => "#6FA8C9", _ => "#8C7462",
+        ServerType.Calcite => "#6FA8C9", ServerType.Paper => "#C9534F", _ => "#8C7462",
     }));
 
     /// <summary>The server's own server-icon.png, if it has one.</summary>
@@ -248,7 +251,7 @@ public partial class ServerViewModel : ObservableObject
     DateTime _iconStamp;
     public bool HasIcon => File.Exists(Path.Combine(Entry.Folder, "server-icon.png"));
     public void SaveEntry() => _save();
-    public bool CanChangeVersion => Entry.Type is ServerType.Vanilla or ServerType.Fabric or ServerType.NeoForge;
+    public bool CanChangeVersion => Entry.Type is ServerType.Vanilla or ServerType.Fabric or ServerType.NeoForge or ServerType.Paper;
     public string Name => Entry.Name;
     public string Summary => Entry.Summary;
     public string Folder => Entry.Folder;
@@ -348,6 +351,7 @@ public partial class ServerViewModel : ObservableObject
         LagWarning = "";
         LagAt = null;
         CrashText = "";
+        if (Entry.Crossplay) Crossplay.UseFloodgate(Entry);
         await Process.Start();
         _save(); // one-time start options were used up
     }

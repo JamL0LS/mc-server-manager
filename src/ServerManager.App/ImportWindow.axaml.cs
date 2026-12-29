@@ -17,7 +17,7 @@ public partial class ImportWindow : Window
         _vm = vm;
         InitializeComponent();
         Biome.Current.Dress(this);
-        TypeBox.ItemsSource = new[] { "Vanilla", "Fabric", "NeoForge", "Calcite", "Other (custom jar, e.g. Paper)" };
+        TypeBox.ItemsSource = new[] { "Vanilla", "Fabric", "NeoForge", "Calcite", "Other (custom jar, e.g. Spigot)", "Paper" };
     }
 
     ServerType Type => Types[Math.Max(0, TypeBox.SelectedIndex)];
@@ -25,7 +25,7 @@ public partial class ImportWindow : Window
     void Type_Changed(object? s, SelectionChangedEventArgs e)
     {
         LoaderLabel.IsVisible = LoaderBox.IsVisible = Type is ServerType.Fabric or ServerType.NeoForge;
-        JarLabel.IsVisible = JarBox.IsVisible = Type is ServerType.Vanilla or ServerType.Fabric or ServerType.CustomJar;
+        JarLabel.IsVisible = JarBox.IsVisible = Type is ServerType.Vanilla or ServerType.Fabric or ServerType.CustomJar or ServerType.Paper;
     }
 
     async void Browse_Click(object? sender, RoutedEventArgs e)
@@ -50,7 +50,7 @@ public partial class ImportWindow : Window
         LoaderBox.Text = r.LoaderVersion;
         JarBox.Text = r.Jar;
         DetectText.Text = r.Type == ServerType.CustomJar
-            ? "This looks like a server type the app doesn't fully support yet (for example Paper or Forge). It can still run the jar."
+            ? "This looks like a server type the app doesn't fully support yet (for example Spigot or Forge). It can still run the jar."
             : $"Detected a {r.Type} server{(r.McVersion != "" ? $" for Minecraft {r.McVersion}" : "")}. Fix anything that's wrong below.";
         DetailsGrid.IsVisible = DetectText.IsVisible = true;
         EulaRow.IsVisible = !Installers.EulaAccepted(folder);

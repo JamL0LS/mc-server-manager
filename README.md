@@ -1,6 +1,6 @@
 # MC Server Manager
 
-A Windows app to create, import, configure and run Minecraft servers: Vanilla, Fabric, NeoForge and Calcite.
+A Windows app to create, import, configure and run Minecraft servers: Vanilla, Fabric, NeoForge, Paper (plugins, and Bedrock players through Geyser) and Calcite.
 
 Download the latest `MCServerManager.exe` from [Releases](../../releases/latest). The app checks for updates on startup.
 

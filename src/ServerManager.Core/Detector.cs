@@ -53,7 +53,28 @@ public static partial class Detector
             ?? jars.OrderByDescending(j => new FileInfo(Path.Combine(folder, j)).Length).First();
         var path = Path.Combine(folder, jar);
         var version = JarVersion(path) ?? "";
+        if (IsPaper(folder, path))
+        {
+            var named = PaperJarName().Match(jar);
+            if (version == "" && named.Success) version = named.Groups[1].Value;
+            return new(ServerType.Paper, version, named.Success && named.Groups[2].Success ? $"build {named.Groups[2].Value}" : "", jar);
+        }
         return new(IsVanilla(path) ? ServerType.Vanilla : ServerType.CustomJar, version, "", jar);
+    }
+
+    /// <summary>Paper itself, not one of the servers built on it: changing version would swap those for Paper.</summary>
+    static bool IsPaper(string folder, string jarPath)
+    {
+        var name = Path.GetFileName(jarPath).ToLowerInvariant();
+        if (name == "paper.jar" || name.StartsWith("paper-")) return true;
+        if (!File.Exists(Path.Combine(folder, "config", "paper-global.yml")) || new[] { "purpur.yml", "pufferfish.yml", "leaf.yml" }.Any(f => File.Exists(Path.Combine(folder, f)))) return false;
+        if (name.StartsWith("purpur") || name.StartsWith("folia") || name.StartsWith("leaf")) return false;
+        try
+        {
+            using var zip = ZipFile.OpenRead(jarPath);
+            return zip.Entries.Any(e => e.FullName.StartsWith("io/papermc/paperclip"));
+        }
+        catch (InvalidDataException) { return false; }
     }
 
     /// <summary>Reads version.json from a server jar (vanilla and most forks ship one).</summary>
@@ -83,6 +104,9 @@ public static partial class Detector
         }
         catch (InvalidDataException) { return false; }
     }
+
+    [GeneratedRegex(@"^paper-(\d+(?:\.\d+)+)(?:-(\d+))?", RegexOptions.IgnoreCase)]
+    private static partial Regex PaperJarName();
 
     [GeneratedRegex(@"fabric-server-mc\.(.+?)-loader\.(.+?)-launcher\.", RegexOptions.IgnoreCase)]
     private static partial Regex FabricJarName();
