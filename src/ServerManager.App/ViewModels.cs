@@ -234,6 +234,12 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
         if (problem != "" && !_chatWarned) { _chatWarned = true; Log($"Discord: {problem}"); }
     }
 
+    async void TellAs(string player, string message, string plain)
+    {
+        var problem = await DiscordChat.TellAs(Entry, player, message, plain);
+        if (problem != "" && !_chatWarned) { _chatWarned = true; Log($"Discord: {problem}"); }
+    }
+
     async Task PollDiscord()
     {
         if (_polling || !IsRunning || !Entry.DiscordChat || !Entry.HasDiscordBot) return;
@@ -244,8 +250,14 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             foreach (var m in await _chat.Poll())
             {
                 if (m.FromBot || !IsRunning) continue;
-                if (m.Text != "") Process.Send(DiscordChat.Tellraw(m), echo: false);
-                else if (!_chatWarned) { _chatWarned = true; Log("Discord: a message arrived without its text. Turn on Message Content Intent for your bot (Share page, Discord)."); }
+                if (m.Text == "" && m.Pictures.Count == 0)
+                {
+                    if (!_chatWarned) { _chatWarned = true; Log("Discord: a message arrived without its text. Turn on Message Content Intent for your bot (Share page, Discord)."); }
+                    continue;
+                }
+                Process.Send(DiscordChat.Tellraw(m), echo: false);
+                foreach (var url in m.Pictures)
+                    foreach (var row in await ChatPictures.Load(url)) Process.Send(row, echo: false);
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
@@ -342,7 +354,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
                 if (EventRun.IsNoise(LogParse.Message(line))) continue;
             }
             if (Entry.DiscordChat && Entry.HasDiscordBot && LogParse.Chat(line) is { } said)
-                Tell($"**{DiscordChat.Clean(said.Name)}**: {DiscordChat.Clean(said.Text)}");
+                TellAs(said.Name, DiscordChat.Clean(said.Text), $"**{DiscordChat.Clean(said.Name)}**: {DiscordChat.Clean(said.Text)}");
             if (LogParse.IsCantKeepUp(line)) LagAt = DateTime.Now;
             if (LogParse.IsCantKeepUp(line)) LagWarning = $"⚠ Lag spike at {DateTime.Now:t}. The server fell behind.";
             if (LogParse.Joined(line) is { } j)
@@ -350,12 +362,12 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
                 Waiting.Remove(j);
                 Tray.Notify(Entry.Name, $"{j} joined", problem: false);
-                if (Entry.DiscordJoins) Tell($"➡️ {j} joined **{Entry.Name}**");
+                if (Entry.DiscordJoins) TellAs(j, $"➡️ joined **{Entry.Name}**", $"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
             {
                 OnlinePlayers.Remove(l);
-                if (Entry.DiscordJoins) Tell($"⬅️ {l} left **{Entry.Name}**");
+                if (Entry.DiscordJoins) TellAs(l, $"⬅️ left **{Entry.Name}**", $"⬅️ {l} left **{Entry.Name}**");
             }
             else if (LogParse.Refused(line) is { } r)
             {

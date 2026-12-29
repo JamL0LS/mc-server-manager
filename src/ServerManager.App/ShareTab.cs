@@ -423,7 +423,7 @@ public class ShareTab : UserControl, IServerTab
     {
         var e = vm.Entry;
         stack.Children.Add(Look.Title("Discord"));
-        stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL."));
+        stack.Children.Add(Ui.Muted("Posts to a Discord channel when the server starts, stops or crashes. In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL. With a webhook, chat, joins and leaves show the player's name and face. If you also use the bot, make the webhook in the same channel."));
         var hook = new TextBox { Text = e.DiscordWebhook, Watermark = "https://discord.com/api/webhooks/...", Width = 520, HorizontalAlignment = HorizontalAlignment.Left };
         var joins = new CheckBox { Content = "Also post when players join or leave", IsChecked = e.DiscordJoins };
         var status = Ui.Muted("");
@@ -437,7 +437,7 @@ public class ShareTab : UserControl, IServerTab
                 if (url != "" && !url.StartsWith("https://")) { status.Text = "That doesn't look like a webhook link."; return; }
                 e.DiscordWebhook = url; e.DiscordJoins = joins.IsChecked == true; vm.SaveEntry(); status.Text = "Saved.";
             }, true),
-            Ui.Btn("Send test message", async () => { await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**"); status.Text = "Sent. Check your Discord channel."; }),
+            Ui.Btn("Send test message", async () => { status.Text = await Discord.Send(hook.Text ?? "", $"👋 Test from **{e.Name}**") ? "Sent. Check your Discord channel." : "Discord didn't take it. Check the link."; }),
             status));
 
         stack.Children.Add(Ui.Heading("Chat between the game and Discord"));
@@ -471,7 +471,7 @@ public class ShareTab : UserControl, IServerTab
                 said.Text = problem == "" ? "Sent. Check your Discord channel." : problem;
             })));
         stack.Children.Add(said);
-        stack.Children.Add(Ui.Muted("With the bot set up, it sends the server notices too. The token is saved on this PC only, unencrypted."));
+        stack.Children.Add(Ui.Muted("With the bot set up, it sends the server notices too. Emoji, stickers and images from Discord are drawn in the game with coloured blocks. The token is saved on this PC only, unencrypted."));
     }
 }
 

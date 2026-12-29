@@ -200,15 +200,16 @@ public static class Ports
 
 public static class Discord
 {
-    public static async Task Send(string webhook, string message)
+    public static async Task<bool> Send(string webhook, string message, string name = "MC Server Manager", string? face = null)
     {
-        if (string.IsNullOrWhiteSpace(webhook)) return;
+        if (string.IsNullOrWhiteSpace(webhook)) return false;
         try
         {
-            var body = new JsonObject { ["content"] = message, ["username"] = "MC Server Manager", ["allowed_mentions"] = new JsonObject { ["parse"] = new JsonArray() } }.ToJsonString();
+            var body = new JsonObject { ["content"] = message, ["username"] = name, ["avatar_url"] = face, ["allowed_mentions"] = new JsonObject { ["parse"] = new JsonArray() } }.ToJsonString();
             using var c = new StringContent(body, Encoding.UTF8, "application/json");
-            using var _ = await Http.Client.PostAsync(webhook.Trim(), c);
+            using var resp = await Http.Client.PostAsync(webhook.Trim(), c);
+            return resp.IsSuccessStatusCode;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UriFormatException or InvalidOperationException) { return false; }
     }
 }
