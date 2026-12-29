@@ -93,6 +93,11 @@ record Biome(string Label, bool Dark, string Bg, string Bar, string BarInk, stri
             new Sprite(Mesa, "a#C25E2A b#E9B36E c#A8401C", 6, 112), new Sprite(Cactus, "a#4E7A35", 48, 84, 146)),
     ];
 
+    static readonly Biome Day = All[Mods], Night = Day with { Dark = true, Bg = "#1D1428", Ink = "#F3EDFF", Mut = "#D9CFEA", Card = "#2C1F3D", Acc = "#EDEFC0", AccInk = "#17111F", Line = "#4B3A63" };
+
+    /// <summary>With the End's dark sky behind it, the Mods page needs light words.</summary>
+    public static void Fit() => All[Mods] = Game.Scenic ? Night : Day;
+
     /// <summary>"a#112233 b#445566" to a colour per letter.</summary>
     public static Dictionary<char, IBrush> Brushes(string s) => s.Split(' ').ToDictionary(p => p[0], p => (IBrush)new ImmutableSolidColorBrush(Avalonia.Media.Color.Parse(p[1..])));
 }
@@ -102,8 +107,14 @@ class BlockTile(Biome b) : Control
 {
     readonly IBrush[] _brushes = b.Tile.Split(' ').Select(c => (IBrush)new ImmutableSolidColorBrush(Color.Parse(c))).ToArray();
 
+    // The same page's block in the game, in the order of the tabs.
+    static readonly string[] Blocks = ["snow_block", "sculk", "crimson_nylium", "cherry_leaves", "grass_block", "end_stone", "redstone_lamp[lit=true]", "prismarine", "red_sand"];
+
+    public BlockTile Watch() { RenderOptions.SetBitmapInterpolationMode(this, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality); Game.Changed += InvalidateVisual; return this; } // tabs live as long as the app
+
     public override void Render(DrawingContext ctx)
     {
+        if (Game.Icon(Blocks[Array.FindIndex(Biome.All, a => a.Label == b.Label)]) is { } icon) { ctx.DrawImage(icon, new Rect(Bounds.Size).Inflate(4)); return; }
         var s = Bounds.Width / 8;
         for (int i = 0; i < 64; i++) ctx.FillRectangle(_brushes[b.TilePattern[i] - 'a'], new Rect(i % 8 * s, i / 8 * s, s, s));
     }
@@ -128,6 +139,7 @@ class Scenery : Control
 
     public Scenery()
     {
+        Game.Changed += InvalidateVisual;
         IsHitTestVisible = false;
         RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
     }
@@ -204,6 +216,7 @@ class Scenery : Control
 
     public override void Render(DrawingContext ctx)
     {
+        if (!Game.Ready || Game.Blocks != null) return; // the game's own blocks stand here instead
         foreach (var l in _lands.Where(l => l is { Up: false }).Concat(_lands.Where(l => l is { Up: true })))
             for (int copy = 0; copy < Copies; copy++)
                 for (int i = 0; i < l!.Pieces.Count; i++)

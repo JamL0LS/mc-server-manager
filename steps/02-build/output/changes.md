@@ -1,5 +1,15 @@
-# Changes: new design, stages 1 and 2 of 4 (frame and pages)
+# Changes: new design, stages 1 to 3 of 4 (frame, pages, textures)
 Version: 0.7.8 to 0.8.0. Test builds are published as 0.7.9 (`-p:Version=0.7.9`), so the app still offers the real 0.8.0 later.
+
+## Stage 3: textures
+- `Core/GameAssets.cs`: finds the newest installed Minecraft (1.21 or later; Prism, the normal launcher, Modrinth, CurseForge, or a picked folder) and reads its pictures and models straight from the .jar. Nothing of Mojang's is in the repo or the .exe.
+- `Core/Vox.cs`, `VoxScene.cs`, `Scenes.cs`: draw blocks, creatures and the nine page scenes in 3D with the game's own models and light, moving textures included. Mod .jars work the same way.
+- `App/Game.cs`: the far background, the land in front with its wave on a page change, the player figures, item pictures.
+- `Core/Skins.cs`: skins by account id from the server's files, asked from Mojang and kept for 12 hours. Replaces mc-heads.net.
+- `Core/PlayerData.cs`, `ItemPictures.cs`: what a player carries, wears and has in the ender chest, read only.
+- Mods: icons from the mod's own .jar, else from Modrinth.
+- Settings: Textures (Minecraft or built in, and the folder) and Background (Blurred, Scenery, Block wall, Plain).
+- Fixed: World and Players stayed as they were when the server stopped.
 
 ## Stage 2: pages
 - `App/Look.cs` (new): the line icons, cards, rows and switches all pages share.
@@ -32,5 +42,6 @@ Version: 0.7.8 to 0.8.0. Test builds are published as 0.7.9 (`-p:Version=0.7.9`)
 
 ## Not done yet
 - Hub world: the server menu, Today, Connect and creating a server may change once its design is ready.
-- Stage 3: Minecraft textures and their setting, skins, mod icons, inventories, richer scenery.
+- Banners and a few other items the game draws in code show their name instead of a picture.
+- Pictures come from the newest installed Minecraft, not from the server's version.
 - Stage 4: side by side comparison and release.

@@ -492,7 +492,7 @@ public class ContentTab : UserControl, IServerTab
         var outline = new Avalonia.Controls.Shapes.Rectangle { StrokeThickness = 2, StrokeDashArray = [4, 3], RadiusX = 8, RadiusY = 8 }.Paint(Avalonia.Controls.Shapes.Shape.StrokeProperty, "Ink");
         var drop = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 14, Margin = new Thickness(14, 10), Children =
             { Look.Icon("file", 20), Look.At(new TextBlock { Text = "Have a file already? Drop it anywhere on this page.", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 1), Look.At(Ui.Row(_choose, Ui.Btn("Open folder", () => Ui.OpenFolder(_dir))), 2) } };
-        var strip = new Panel { Margin = new Thickness(0, 8, 14, 0), Children = { outline, drop } };
+        var strip = new Panel { Margin = new Thickness(0, 8, 14, 0), Children = { new Border { CornerRadius = new CornerRadius(8), Opacity = .8 }.Paint(Border.BackgroundProperty, "Bg"), outline, drop } };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(strip, Dock.Bottom);
         Content = new DockPanel { Children = { top, strip, new ScrollViewer { Content = _list } } };
@@ -514,6 +514,7 @@ public class ContentTab : UserControl, IServerTab
         _vm = vm;
         var e = vm.Entry;
         _dir = IsModsTab ? Content_.ModsDir(e) : Content_.DatapacksDir(e);
+        _online = null;
         _items = IsModsTab ? Content_.ListMods(_dir) : Content_.ListDatapacks(_dir);
         var what = IsModsTab ? "mod" : "datapack";
         var off = _items.Count(i => !i.Enabled);
@@ -529,9 +530,30 @@ public class ContentTab : UserControl, IServerTab
 
     void Fill() => _list.ItemsSource = _items.Where(i => i.Display.Contains((_find.Text ?? "").Trim(), StringComparison.OrdinalIgnoreCase)).Chunk(_narrow ? 1 : 2).ToList();
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task<Avalonia.Media.Imaging.Bitmap?>> Icons = new();
+    Task<Dictionary<string, string>>? _online;
+
+    /// <summary>A mod's own picture from its .jar, else the one it has on Modrinth.</summary>
+    async Task ShowIcon(Border tile, ContentItem item)
+    {
+        var (dir, items) = (_dir, _items);
+        var icon = await Icons.GetOrAdd($"{Path.Combine(dir, item.Name)}|{item.Version}", _ => Task.Run(() =>
+        {
+            try { return Content_.ModIcon(Path.Combine(dir, item.FileName)) is { } b ? Avalonia.Media.Imaging.Bitmap.DecodeToWidth(new MemoryStream(b), 96) : null; }
+            catch (Exception) { return null; } // not a picture after all
+        }));
+        if (icon == null)
+        {
+            var urls = await (_online ??= Task.Run(() => Modrinth.Icons(items.Select(i => Path.Combine(dir, i.FileName)).Where(f => Content_.ModIcon(f) == null).ToList())));
+            icon = await Images.Load(urls.GetValueOrDefault(Path.Combine(dir, item.FileName), ""), 96);
+        }
+        if (icon != null) tile.Child = new Image { Source = icon };
+    }
+
     Border Card(ContentItem item)
     {
-        var tile = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8), Child = Look.Icon(IsModsTab ? "box" : "file", 26) }.Paint(Border.BackgroundProperty, "Bg");
+        var tile = new Border { Width = 48, Height = 48, CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = Look.Icon(IsModsTab ? "box" : "file", 26) }.Paint(Border.BackgroundProperty, "Bg");
+        if (IsModsTab) _ = ShowIcon(tile, item);
         var name = new TextBlock { Text = item.Name, FontSize = 16, TextTrimming = TextTrimming.CharacterEllipsis };
         var file = new TextBlock { Text = item.Version != "" ? item.Version : item.FileName, Opacity = .7, TextTrimming = TextTrimming.CharacterEllipsis };
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Opacity = item.Enabled ? 1 : .55, Children = { name, file } };
@@ -669,14 +691,6 @@ public class PlayersTab : UserControl, IServerTab, IPick
 
     void OnOnlineChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Show();
 
-    /// <summary>Skin face from mc-heads.net (works by name, so offline-mode players get a default face).</summary>
-    static Border Face(string name, double size)
-    {
-        var img = Images.Async($"https://mc-heads.net/avatar/{Uri.EscapeDataString(name)}/{(int)size * 2}", size, size);
-        RenderOptions.SetBitmapInterpolationMode(img, Avalonia.Media.Imaging.BitmapInterpolationMode.None);
-        return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(6), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center, Child = img }.Paint(Border.BackgroundProperty, "Line");
-    }
-
     public void Load(ServerViewModel vm)
     {
         Watch(vm);
@@ -705,7 +719,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
         {
             var on = n.Equals(_picked, StringComparison.OrdinalIgnoreCase);
             var b = new Button { Padding = new Thickness(8), CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Classes = { "ownsound", on ? "accent" : "card" },
-                Content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12, Children = { Face(n, 40), Look.At(Look.Two(n, Role(n)), 1), Look.At(Look.Icon("right"), 2) } } };
+                Content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 12, Children = { Players.Face(n, 40), Look.At(Look.Two(n, Role(n)), 1), Look.At(Look.Icon("right"), 2) } } };
             Avalonia.Automation.AutomationProperties.SetName(b, n);
             b.Click += (_, _) => { Sounds.Play("pick"); _status.Text = ""; Pick(n); };
             return b;
@@ -729,7 +743,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
             var buttons = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { let, Look.At(no, 1) } };
             (let.HorizontalAlignment, let.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
             _people.Children.Add(Look.Card(new StackPanel { Spacing = 10, Children = {
-                new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12, Children = { Face(n, 40), Look.At(Look.Two(n, "Not on the whitelist"), 1) } }, buttons } }, 12, 12));
+                new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12, Children = { Players.Face(n, 40), Look.At(Look.Two(n, "Not on the whitelist"), 1) } }, buttons } }, 12, 12));
         }
         _people.Children.Add(Look.Text(vm.IsStopped ? "The server is stopped" : online.Count == 0 ? "Nobody is playing" : $"Playing, {online.Count} of {(props.LastOrDefault(p => p.Key == "max-players").Value is { Length: > 0 } max ? max : "20")}", 16));
         foreach (var n in online) _people.Children.Add(Person(n));
@@ -751,7 +765,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
             return;
         }
         var here = online.Contains(who, StringComparer.OrdinalIgnoreCase);
-        var face = Face(who, 128);
+        Control face = Players.Best(who) != null ? new Hero(who) : Players.Face(who, 128);
         face.HorizontalAlignment = HorizontalAlignment.Center;
         var side = new StackPanel { Spacing = 14, Width = 190, Children = { new TextBlock { Text = who, FontSize = 24, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }, face,
             new TextBlock { Text = here ? "Playing now" : "Not here now", TextAlignment = TextAlignment.Center } } };
@@ -762,7 +776,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
             (kick.HorizontalAlignment, kick.HorizontalContentAlignment, kick.Height) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center, 40);
             side.Children.Add(kick);
         }
-        var left = new Border { Child = side, Padding = new Thickness(20) }.Paint(Border.BackgroundProperty, "Acc");
+        var left = new Border { Child = new ScrollViewer { Content = side }, Padding = new Thickness(20) }.Paint(Border.BackgroundProperty, "Acc");
         Avalonia.Controls.Documents.TextElement.SetForeground(left, Brushes.White);
 
         var facts = new StackPanel { Spacing = 10, Margin = new Thickness(20) };
@@ -778,7 +792,8 @@ public class PlayersTab : UserControl, IServerTab, IPick
             }));
             return row.Paint(Border.BackgroundProperty, "Bg");
         }
-        facts.Children.Add(Look.Text($"What {who} may do", 16));
+        facts.Children.Add(new Inventory(vm, who, here));
+        facts.Children.Add(new TextBlock { Text = $"What {who} may do", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
         facts.Children.Add(Can("check", "Whitelist", props.LastOrDefault(p => p.Key == "white-list").Value == "true" ? "Can join while the whitelist is on" : "The whitelist is off, so anyone can join", White, "whitelist add", "whitelist remove"));
         facts.Children.Add(Can("bolt", "Operator", "Can use every command", Ops, "op", "deop"));
         facts.Children.Add(Can("x", "Banned", "Can't join until you switch this off", Banned, "ban", "pardon"));
@@ -832,5 +847,134 @@ public class PlayersTab : UserControl, IServerTab, IPick
         if (!vm.IsStopped) { vm.Process.Send($"{cmd} {name}"); await Task.Delay(1500); }
         else if (PlayerLists.Load(vm.Folder, file).FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } p) PlayerLists.Remove(vm.Folder, file, p);
         return null;
+    }
+}
+
+/// <summary>What a player carries, wears and has in the ender chest, as of the server's last save.</summary>
+class Inventory : StackPanel
+{
+    const double Cell = 40;
+    readonly ServerViewModel _vm;
+    readonly string _who;
+    readonly bool _here;
+
+    public Inventory(ServerViewModel vm, string who, bool here)
+    {
+        (_vm, _who, _here, Spacing) = (vm, who, here, 10);
+        _ = Fill();
+    }
+
+    async Task Fill()
+    {
+        var entry = _vm.Entry;
+        var state = await Task.Run(() => Skins.Uuid(entry.Folder, _who) is { } id ? PlayerData.Load(Content_.WorldDir(entry), id) : null);
+        var save = Ui.Btn("Save now", () => { }, false);
+        save.Click += async (_, _) =>
+        {
+            save.IsEnabled = false;
+            _vm.Process.Send("save-all");
+            await Task.Delay(1500); // the server needs a moment to write the files
+            await Fill();
+        };
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        head.Children.Add(Look.Two("What they're carrying", state == null ? "" : $"Saved {(state.Saved.Date == DateTime.Today ? $"at {state.Saved:t}" : $"on {state.Saved:d MMM, t}")}. The server does that every few minutes.", 16));
+        if (_here && _vm.IsRunning) head.Children.Add(Look.At(save, 1));
+        if (state == null)
+        {
+            Children.Clear();
+            Children.Add(head);
+            Children.Add(Ui.Muted($"{_who} hasn't been saved in this world yet."));
+            return;
+        }
+        var pictures = await Items.Get(state.Items.Concat(state.Worn.Values).Concat(state.Ender).Select(i => i.Id), Content_.ModsDir(entry));
+
+        Border Slot(ItemStack? i, string empty = "", bool held = false)
+        {
+            var slot = new Border { Width = Cell, Height = Cell, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(held ? 2 : 0) }.Paint(Border.BackgroundProperty, "Bg").Paint(Border.BorderBrushProperty, "Acc");
+            if (i == null) { if (empty != "") ToolTip.SetTip(slot, empty); return slot; }
+            var p = pictures[i.Id];
+            var all = new Panel();
+            if (p.Image != null)
+            {
+                var img = new Image { Source = p.Image, Width = 32, Height = 32 };
+                RenderOptions.SetBitmapInterpolationMode(img, p.Flat ? Avalonia.Media.Imaging.BitmapInterpolationMode.None : Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+                all.Children.Add(img);
+            }
+            else all.Children.Add(new TextBlock { Text = p.Name[..Math.Min(4, p.Name.Length)], HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+            if (i.Count > 1)
+            {
+                TextBlock Number(IBrush ink, double off) => new() { Text = i.Count.ToString(), Foreground = ink, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 2 - off, 1 - off) };
+                all.Children.Add(Number(Brushes.Black, 1)); // the game's own look: white with a shadow
+                all.Children.Add(Number(Brushes.White, 0));
+            }
+            slot.Child = all;
+            var name = i.Count > 1 ? $"{i.Count} {p.Name}" : p.Name;
+            ToolTip.SetTip(slot, i.Id.StartsWith("minecraft:") ? name : $"{name}, from {i.Id.Split(':')[0]}");
+            Avalonia.Automation.AutomationProperties.SetName(slot, name);
+            return slot;
+        }
+        Grid Slots(int columns, int rows)
+        {
+            var g = new Grid { ColumnSpacing = 4, RowSpacing = 4, HorizontalAlignment = HorizontalAlignment.Left };
+            for (int i = 0; i < columns; i++) g.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            for (int i = 0; i < rows; i++) g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            return g;
+        }
+
+        var bag = Slots(11, 4);
+        foreach (var (key, empty, row) in new[] { ("head", "No helmet", 0), ("chest", "No chestplate", 1), ("legs", "No leggings", 2), ("feet", "No boots", 3) })
+        {
+            var s = Slot(state.Worn.GetValueOrDefault(key), empty);
+            s.Margin = new Thickness(0, 0, 10, 0);
+            bag.Children.Add(Look.At(s, 0, row));
+        }
+        var other = Slot(state.Worn.GetValueOrDefault("offhand"), "Nothing in the other hand");
+        other.Margin = new Thickness(10, 0, 0, 0);
+        bag.Children.Add(Look.At(other, 10, 3));
+        for (int i = 0; i < 36; i++) // the first nine are the bar at the bottom
+            bag.Children.Add(Look.At(Slot(state.Items.FirstOrDefault(q => q.Slot == i), held: i == state.Selected), 1 + i % 9, i < 9 ? 3 : i / 9 - 1));
+
+        StackPanel Row(string full, string half, string none, float points)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = -2 };
+            for (int i = 0; i < 10 && Game.Blocks is { } b; i++)
+            {
+                Avalonia.Media.Imaging.Bitmap? Sprite(string n) => b.Assets.Texture("gui/sprites/hud/" + n) is { } t ? Game.Flat(t) : null;
+                var p = new Panel { Width = 18, Height = 18 };
+                foreach (var n in new[] { none, points >= i * 2 + 2 ? full : points > i * 2 ? half : "" }.Where(n => n != ""))
+                {
+                    var img = new Image { Source = Sprite(n) };
+                    RenderOptions.SetBitmapInterpolationMode(img, Avalonia.Media.Imaging.BitmapInterpolationMode.None);
+                    p.Children.Add(img);
+                }
+                row.Children.Add(p);
+            }
+            return row;
+        }
+        StackPanel Fact(string value, string what, Control? under = null)
+        {
+            var p = Look.Two(value, what, 16);
+            p.VerticalAlignment = VerticalAlignment.Top;
+            p.Margin = new Thickness(0, 0, 28, 6);
+            if (under != null) p.Children.Add(under);
+            return p;
+        }
+        var facts = new WrapPanel { Children =
+        {
+            Fact($"{Math.Ceiling(state.Health):0}", "Health", Row("heart/full", "heart/half", "heart/container", state.Health)),
+            Fact($"{state.Food} of 20", "Food", Row("food_full", "food_half", "food_empty", state.Food)),
+            Fact($"Level {state.Level}", "Experience"),
+            Fact($"{state.At.X}, {state.At.Y}, {state.At.Z}", state.Dimension),
+        } };
+
+        Children.Clear();
+        Children.Add(head);
+        Children.Add(facts);
+        Children.Add(new ScrollViewer { Content = bag, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        if (state.Ender.Count == 0) return;
+        Children.Add(new TextBlock { Text = "Ender chest", FontSize = 16, Margin = new Thickness(0, 8, 0, 0) });
+        var chest = Slots(9, 3);
+        for (int i = 0; i < 27; i++) chest.Children.Add(Look.At(Slot(state.Ender.FirstOrDefault(q => q.Slot == i)), i % 9, i / 9));
+        Children.Add(chest);
     }
 }

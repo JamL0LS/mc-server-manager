@@ -136,6 +136,32 @@ public static class Content
         return InfoCache.GetOrAdd(key, _ => ReadModInfo(jar));
     }
 
+    /// <summary>The picture a mod brings along for lists of mods, as the bytes of its file. Null if it has none.</summary>
+    public static byte[]? ModIcon(string jar)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(jar);
+            string? path = null;
+            if (zip.GetEntry("fabric.mod.json") is { } fe)
+            {
+                using var s = fe.Open();
+                var icon = JsonNode.Parse(s, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip })?["icon"];
+                path = icon is JsonObject sizes ? sizes.MaxBy(i => int.TryParse(i.Key, out var n) ? n : 0).Value?.ToString() : icon?.ToString();
+            }
+            else if ((zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml")) is { } te)
+            {
+                using var r = new StreamReader(te.Open());
+                path = Regex.Match(r.ReadToEnd(), @"logoFile\s*=\s*[""']([^""']*)[""']").Groups[1].Value;
+            }
+            if (string.IsNullOrEmpty(path) || zip.GetEntry(path.TrimStart('.', '/')) is not { Length: > 0 and < 8_000_000 } e) return null;
+            using var ms = new MemoryStream();
+            using (var s = e.Open()) s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch (Exception e) when (e is InvalidDataException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException) { return null; }
+    }
+
     static (string? name, string? version) ReadModInfo(string jar)
     {
         try

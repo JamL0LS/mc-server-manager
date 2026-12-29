@@ -7,6 +7,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using ServerManager.Core;
 using Path = Avalonia.Controls.Shapes.Path;
 
@@ -47,7 +49,22 @@ public partial class MainWindow : Window
             vm.Servers.CollectionChanged += (_, e) => { foreach (ServerViewModel s in e.NewItems ?? Array.Empty<ServerViewModel>()) s.Crashed += OnCrash; };
             ShowServer();
         };
+        Blocks.Behind = Sky;
+        Game.Changed += Restyle;
         Go(Biome.Today);
+        _ = Game.Load();
+    }
+
+    /// <summary>The pictures changed: draws the scenes anew and rebuilds the pages in their colours.</summary>
+    void Restyle()
+    {
+        Biome.Fit();
+        for (int i = 0; i < _pages.Length; i++) if (_pages[i] is { } old) { old.Child = null; Pages.Children.Remove(old); _pages[i] = null; }
+        var page = _page;
+        _page = -1;
+        Go(page);
+        Sky.Reset();
+        Blocks.Reset();
     }
 
     // ---- the frame
@@ -123,7 +140,7 @@ public partial class MainWindow : Window
     static StackPanel TabFace(int i, IBrush ink) => new()
     {
         Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center,
-        Children = { new BlockTile(Biome.All[i]) { Width = 16, Height = 16 }, new TextBlock { Text = Biome.All[i].Label, Foreground = ink, VerticalAlignment = VerticalAlignment.Center } },
+        Children = { new BlockTile(Biome.All[i]) { Width = 16, Height = 16 }.Watch(), new TextBlock { Text = Biome.All[i].Label, Foreground = ink, VerticalAlignment = VerticalAlignment.Center } },
     };
 
     void Maximize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -198,6 +215,9 @@ public partial class MainWindow : Window
             Fill(p);
             Enter(p, old < 0 ? 0 : page > old ? 28 : -28);
             MoveLit(true);
+            Blocks.ZIndex = page == Biome.World ? 1 : 0; // the map fills that page, so the land stands in front of it
+            Sky.Show(page);
+            Blocks.Show(page, Tabs.Children[page].Bounds.Center.X + Nav.Bounds.X + 20);
             Land.Show(page, Tabs.Children[page].Bounds.Center.X + Nav.Bounds.X + 20);
         }
         if (view != null) (_pages[page]!.Child as IPick)?.Pick(view);
@@ -230,16 +250,25 @@ public partial class MainWindow : Window
 
     void ShowServer()
     {
-        if (_shown != null) _shown.PropertyChanged -= ServerChanged;
+        if (_shown != null) { _shown.PropertyChanged -= ServerChanged; _shown.OnlinePlayers.CollectionChanged -= WhoChanged; }
         _shown = Vm.Selected;
-        if (_shown != null) _shown.PropertyChanged += ServerChanged;
+        if (_shown != null) { _shown.PropertyChanged += ServerChanged; _shown.OnlinePlayers.CollectionChanged += WhoChanged; }
+        Players.Folder = _shown?.Folder ?? "";
+        _state = (_shown?.IsStopped, _shown?.IsBusy);
+        WhoChanged(null, null);
         if (_page >= 0) Fill(_pages[_page]!);
         ShowPower();
         ShowNote();
     }
 
+    void WhoChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs? e) => Blocks.Online(_shown?.OnlinePlayers ?? []);
+
+    (bool?, bool?) _state;
+
     void ServerChanged(object? s, PropertyChangedEventArgs e)
     {
+        // What these two pages offer depends on whether the server runs or is busy.
+        if (_state != (_state = (_shown?.IsStopped, _shown?.IsBusy)) && _page is Biome.World or Biome.Players) Fill(_pages[_page]!);
         if (e.PropertyName == nameof(ServerViewModel.StatusText)) ShowPower();
         if (e.PropertyName is nameof(ServerViewModel.LastNote) or nameof(ServerViewModel.BusyText)) ShowNote();
     }
@@ -390,13 +419,36 @@ public partial class MainWindow : Window
         ShowUpdateButton();
         var volume = new ComboBox { ItemsSource = Sounds.Levels, SelectedIndex = AppSettings.Current.Volume, MinWidth = 100 };
         volume.SelectionChanged += (_, _) => { AppSettings.Current.Volume = volume.SelectedIndex; AppSettings.Current.Save(); ShowSound(); };
+        string[] looks = ["Blurred", "Scenery", "Block wall", "Plain"];
+        var backgrounds = new ComboBox { ItemsSource = looks, SelectedIndex = Math.Max(0, Array.IndexOf(looks, AppSettings.Current.Background)), MinWidth = 100, IsEnabled = Game.Blocks != null };
+        backgrounds.SelectionChanged += (_, _) => { AppSettings.Current.Background = looks[backgrounds.SelectedIndex]; AppSettings.Current.Save(); Dispatcher.UIThread.Post(Game.Refresh); };
+        Control textures = Ui.Btn("Choose folder", () => _ = FindGame());
+        if (Game.Jar != "")
+        {
+            var pick = new ComboBox { ItemsSource = new[] { "Minecraft", "The app's own" }, SelectedIndex = AppSettings.Current.GameTextures ? 0 : 1, MinWidth = 100 };
+            pick.SelectionChanged += (_, _) => { AppSettings.Current.GameTextures = pick.SelectedIndex == 0; AppSettings.Current.Save(); _ = Game.Load(); };
+            textures = pick;
+        }
         return new StackPanel { Spacing = 8, Children =
         {
             Look.Row("phone", "Phone panel", "Control your servers from your phone", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
             Look.Row("undo", "App updates", $"You have v{AppUpdate.Current}", _updateStatus, _updateButton),
+            Look.Row("box", "Textures", Game.Jar == "" ? "Minecraft isn't on this PC, or somewhere else" : $"Found Minecraft {Game.Version} on this PC", textures),
+            Look.Row("map", "Backgrounds", Game.Blocks == null ? "Only with Minecraft's textures" : "What's behind each page", backgrounds),
             Look.Row("bell", "Sounds", "Each page has its own block sound", volume),
             Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), Creative Commons Attribution Share Alike, moved onto the text line for this app."),
         } };
+    }
+
+    /// <summary>For a Minecraft in a place the app doesn't know, like a launcher in a folder of its own.</summary>
+    async Task FindGame()
+    {
+        var picked = await StorageProvider.OpenFolderPickerAsync(new() { Title = "Choose your launcher's folder" });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } dir) return;
+        if (await Task.Run(() => GameFinder.In(dir)) == null) { await Dialogs.Message(this, "No Minecraft there", "The app needs Minecraft 1.21 or newer. Start the game once in your launcher so it gets downloaded, then try again."); return; }
+        AppSettings.Current.GameFolder = dir;
+        AppSettings.Current.Save();
+        await Game.Load();
     }
 
     void ShowUpdateButton()

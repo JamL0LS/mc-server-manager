@@ -92,6 +92,25 @@ public static class Modrinth
     public static async Task<Dictionary<string, ModVersion>> ByHashes(IEnumerable<string> sha1s) =>
         ParseHashMap(await Post($"{Api}/version_files", new JsonObject { ["hashes"] = Arr(sha1s), ["algorithm"] = "sha1" }));
 
+    /// <summary>Mod file -> the address of its project's icon, for the files Modrinth knows. Empty when it can't be reached.</summary>
+    public static async Task<Dictionary<string, string>> Icons(List<string> files)
+    {
+        var found = new Dictionary<string, string>();
+        try
+        {
+            var hashes = files.Where(File.Exists).ToDictionary(f => f, f => { using var s = File.OpenRead(f); return Convert.ToHexStringLower(SHA1.HashData(s)); });
+            if (hashes.Count == 0) return found;
+            var projects = (await ByHashes(hashes.Values.Distinct())).ToDictionary(v => v.Key, v => v.Value.ProjectId);
+            var icons = new Dictionary<string, string>();
+            foreach (var ids in projects.Values.Distinct().Chunk(100))
+                foreach (var p in (await Http.GetJson($"{Api}/projects?ids={Uri.EscapeDataString("[" + string.Join(",", ids.Select(i => $"\"{i}\"")) + "]")}")).AsArray())
+                    if ((string?)p?["icon_url"] is { Length: > 0 } url) icons[(string)p["id"]!] = url;
+            foreach (var (f, h) in hashes) if (projects.TryGetValue(h, out var id) && icons.TryGetValue(id, out var url)) found[f] = url;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { } // the plain icon stays
+        return found;
+    }
+
     /// <summary>sha1 -> newest version of the same project for a loader and Minecraft version (missing = none exists).</summary>
     public static async Task<Dictionary<string, ModVersion>> Updates(IEnumerable<string> sha1s, string loader, string mc) =>
         ParseHashMap(await Post($"{Api}/version_files/update", new JsonObject

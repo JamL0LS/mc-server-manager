@@ -53,6 +53,8 @@
 
       <!-- Pages -->
       <Border x:Name="Ground" Grid.Row="2" Grid.RowSpan="2" />
+      <local:Backdrop x:Name="Sky" Grid.Row="2" Grid.RowSpan="2" />
+      <local:Land3D x:Name="Blocks" Grid.Row="2" Grid.RowSpan="2" />
       <Grid Grid.Row="2" Grid.RowSpan="2" RowDefinitions="Auto,*" ClipToBounds="True">
         <StackPanel Margin="24,14,24,0" Spacing="8" DataContext="{Binding Selected}" x:DataType="local:ServerViewModel" TextElement.Foreground="#2B1A00">
           <Border IsVisible="{Binding EulaNeeded, FallbackValue=False}" Background="#F2C46B" CornerRadius="8" Padding="14,8">
@@ -74,7 +76,7 @@
 
       <!-- The land, with the command bar standing on it -->
       <local:Scenery x:Name="Land" Grid.Row="3" />
-      <Border x:Name="CommandBar" Grid.Row="3" VerticalAlignment="Bottom" Margin="24,0,24,16" Height="48" CornerRadius="10" Padding="16,0,6,0">
+      <Border x:Name="CommandBar" Grid.Row="3" ZIndex="2" VerticalAlignment="Bottom" Margin="24,0,24,16" Height="48" CornerRadius="10" Padding="16,0,6,0">
         <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <TextBlock Text="&gt;_" VerticalAlignment="Center" />
           <TextBox x:Name="CommandBox" Grid.Column="1" Text="{Binding Selected.CommandText}" Watermark="Type a command, like say hello" Margin="6,0"

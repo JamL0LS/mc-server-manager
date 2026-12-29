@@ -46,6 +46,12 @@ public class AppSettings
 {
     /// <summary>0 off, 1 quiet, 2 normal, 3 loud.</summary>
     public int Volume { get; set; } = 2;
+    /// <summary>False keeps the app's own drawn pictures even when Minecraft is on this PC.</summary>
+    public bool GameTextures { get; set; } = true;
+    /// <summary>Where the user says Minecraft is, if the app can't find it by itself.</summary>
+    public string GameFolder { get; set; } = "";
+    /// <summary>Blurred, Scenery, Block wall or Plain.</summary>
+    public string Background { get; set; } = "Blurred";
 
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
