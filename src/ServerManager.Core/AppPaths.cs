@@ -52,6 +52,12 @@ public class AppSettings
     public string GameFolder { get; set; } = "";
     /// <summary>Blurred, Scenery, Block wall or Plain.</summary>
     public string Background { get; set; } = "Blurred";
+    /// <summary>Closing the window keeps the app by the clock while servers run.</summary>
+    public bool Tray { get; set; } = true;
+    /// <summary>Everything, Problems only or Off.</summary>
+    public string Notifications { get; set; } = "Everything";
+    /// <summary>Servers run at a lower priority, so a game on the same PC comes first.</summary>
+    public bool GamingMode { get; set; }
 
     /// <summary>Where players download hosted resource packs from.</summary>
     public int PackPort { get; set; } = 8765;

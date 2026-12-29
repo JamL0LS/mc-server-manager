@@ -28,6 +28,19 @@ public class ServerProcess
 
     public ServerProcess(ServerEntry entry) => Entry = entry;
 
+    bool _lowPriority;
+    /// <summary>Gaming mode: the server waits its turn when something else needs the processor. Counts right away.</summary>
+    public bool LowPriority { get => _lowPriority; set { _lowPriority = value; ApplyPriority(); } }
+
+    /// <summary>The running server's process priority, or null when not running.</summary>
+    public ProcessPriorityClass? Priority => _proc is { HasExited: false } p ? p.PriorityClass : null;
+
+    void ApplyPriority()
+    {
+        try { if (_proc is { HasExited: false } p) p.PriorityClass = _lowPriority ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal; }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } // it just exited, or the system says no
+    }
+
     /// <summary>Total CPU time used and memory in use right now, or null when not running.</summary>
     public (TimeSpan Cpu, long Ram)? Usage()
     {
@@ -65,6 +78,7 @@ public class ServerProcess
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             _proc = p;
+            if (_lowPriority) ApplyPriority();
         }
         catch (Exception ex)
         {

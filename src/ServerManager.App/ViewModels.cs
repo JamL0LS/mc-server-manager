@@ -130,7 +130,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
         Entry = entry;
         _save = save;
         _all = all;
-        Process = new ServerProcess(entry);
+        Process = new ServerProcess(entry) { LowPriority = AppSettings.Current.GamingMode };
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
         {
@@ -163,6 +163,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, slept ? $"💤 **{Entry.Name}** is asleep. Join to wake it." : $"🔴 **{Entry.Name}** stopped."); return; }
             var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
             CrashText = $"It crashed at {DateTime.Now:t}. {r.Summary}";
+            Tray.Notify($"{Entry.Name} crashed", r.Summary, problem: true);
             _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
             Crashed?.Invoke(this, r);
         });
@@ -227,6 +228,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             {
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
                 Waiting.Remove(j);
+                Tray.Notify(Entry.Name, $"{j} joined", problem: false);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
@@ -521,6 +523,7 @@ public partial class ServerViewModel : ObservableObject, IDoorServer
             foreach (var old in Backups.Prune(Entry)) Log($"Removed old backup: {old}");
             return file;
         }
+        catch (Exception ex) { Tray.Notify($"{Entry.Name}: backup failed", ex.Message, problem: true); throw; }
         finally { if (running) Process.Send("save-on", echo: false); }
     }
 
