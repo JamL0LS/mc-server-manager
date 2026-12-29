@@ -31,7 +31,7 @@ public static class AppUpdate
     }
 
     /// <summary>Downloads the new .exe over the running one (Windows lets a running exe be renamed) and starts it.</summary>
-    public static async Task Install(AppRelease r, IProgress<double>? progress = null)
+    public static async Task Install(AppRelease r, IProgress<double>? progress = null, Action? beforeStart = null)
     {
         var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Can't find the app's own file.");
         var fresh = exe + ".new";
@@ -40,6 +40,7 @@ public static class AppUpdate
         try { File.Move(fresh, exe); }
         catch { File.Move(exe + ".old", exe); throw; } // never leave the user without an exe
 
+        beforeStart?.Invoke(); // the new copy must not find this one still running
         Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
     }
 

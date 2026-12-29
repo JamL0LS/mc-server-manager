@@ -104,7 +104,7 @@ public partial class ServerViewModel : ObservableObject
         Entry = entry;
         _save = save;
         _all = all;
-        Process = new ServerProcess(entry);
+        Process = new ServerProcess(entry) { LowPriority = AppSettings.Current.GamingMode };
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
         {
@@ -128,6 +128,7 @@ public partial class ServerViewModel : ObservableObject
             if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, $"🔴 **{Entry.Name}** stopped."); return; }
             var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
             CrashText = $"It crashed at {DateTime.Now:t}. {r.Summary}";
+            Tray.Notify($"{Entry.Name} crashed", r.Summary, problem: true);
             _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
             Crashed?.Invoke(this, r);
         });
@@ -192,6 +193,7 @@ public partial class ServerViewModel : ObservableObject
             {
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
                 Waiting.Remove(j);
+                Tray.Notify(Entry.Name, $"{j} joined", problem: false);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
@@ -405,6 +407,7 @@ public partial class ServerViewModel : ObservableObject
         var running = Process.State == ServerState.Running;
         if (running) { Process.Send("save-off", echo: false); Process.Send("save-all flush", echo: false); await Task.Delay(TimeSpan.FromSeconds(5)); }
         try { return await Backups.Create(Entry, label, pct: BusyProgress()); }
+        catch (Exception ex) { Tray.Notify($"{Entry.Name}: backup failed", ex.Message, problem: true); throw; }
         finally { if (running) Process.Send("save-on", echo: false); }
     }
 

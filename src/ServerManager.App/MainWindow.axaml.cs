@@ -429,7 +429,7 @@ public partial class MainWindow : Window
             pick.SelectionChanged += (_, _) => { AppSettings.Current.GameTextures = pick.SelectedIndex == 0; AppSettings.Current.Save(); _ = Game.Load(); };
             textures = pick;
         }
-        return new StackPanel { Spacing = 8, Children =
+        var section = new StackPanel { Spacing = 8, Children =
         {
             Look.Row("phone", "Phone panel", "Control your servers from your phone", Ui.Btn("Set up", () => _ = PhonePanelWindow.Show(this, Vm))),
             Look.Row("undo", "App updates", $"You have v{AppUpdate.Current}", _updateStatus, _updateButton),
@@ -438,6 +438,8 @@ public partial class MainWindow : Window
             Look.Row("bell", "Sounds", "Each page has its own block sound", volume),
             Ui.Muted($"Font: Minecraftia by Andrew Tyler (andrewtyler.net), Creative Commons Attribution Share Alike, moved onto the text line for this app."),
         } };
+        section.Children.InsertRange(1, Tray.Rows());
+        return section;
     }
 
     /// <summary>For a Minecraft in a place the app doesn't know, like a launcher in a folder of its own.</summary>
@@ -483,7 +485,7 @@ public partial class MainWindow : Window
                 notes += "\n\nYour running servers will be stopped first.";
             if (await Dialogs.Choose(this, $"Update to v{rel.Version}?", notes, "Update now", "Not now") != 0) return;
             foreach (var s in Vm.Servers.Where(s => !s.IsStopped)) { Say($"Stopping {s.Name}..."); await s.Process.Stop(); }
-            await AppUpdate.Install(rel, new Progress<double>(p => Say($"Downloading... {p:P0}")));
+            await AppUpdate.Install(rel, new Progress<double>(p => Say($"Downloading... {p:P0}")), Program.Release);
             _closingHandled = true;
             Close();
         }
@@ -498,6 +500,7 @@ public partial class MainWindow : Window
 
     async void OnCrash(ServerViewModel s, CrashResult r)
     {
+        if (!IsVisible) return; // in the tray: the pop-up says it, and Today keeps the reason
         var willRestart = s.Entry.AutoRestart ? "\n\nAuto-restart will try to start it again." : "";
         var choice = await (s.HasMods
             ? Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", "Show me the mods")
@@ -541,7 +544,9 @@ public partial class MainWindow : Window
     async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         var running = Vm.Servers.Where(s => !s.IsStopped).ToList();
-        if (_closingHandled || running.Count == 0) return;
+        if (_closingHandled) return;
+        if (Tray.Hide(running.Count > 0)) { e.Cancel = true; return; }
+        if (running.Count == 0) return;
         e.Cancel = true;
         var choice = await Dialogs.Choose(this, "Servers are still running",
             $"{running.Count} server(s) are running. Closing will save and stop them first.",
