@@ -1,38 +1,88 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:ServerManager.App"
              x:Class="ServerManager.App.App"
-             RequestedThemeVariant="Dark">
+             RequestedThemeVariant="Light">
+  <Application.Resources>
+    <!-- Minecraftia by Andrew Tyler, one weight. Letters it doesn't have come from the PC's own fonts. -->
+    <FontFamily x:Key="ContentControlThemeFontFamily">avares://MCServerManager/Assets#Minecraftia</FontFamily>
+    <x:Double x:Key="ControlContentThemeFontSize">12</x:Double>
+  </Application.Resources>
+  <!-- Colours come from Biomes.cs: each page and window gets its own set. -->
   <Application.Styles>
-    <!-- Coffee palette: dark roast backgrounds, cream text, caramel accent -->
-    <FluentTheme>
-      <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Dark"
-            Accent="#C08552" RegionColor="#2A1D15" ErrorText="#FF8A80"
-            AltHigh="#2A1D15" AltLow="#2A1D15" AltMedium="#2A1D15" AltMediumHigh="#2A1D15" AltMediumLow="#2A1D15"
-            BaseHigh="#F3E5D0" BaseLow="#5A4232" BaseMedium="#CDB79E" BaseMediumHigh="#E4D2BA" BaseMediumLow="#8C7462"
-            ChromeAltLow="#E4D2BA" ChromeBlackHigh="#000000" ChromeBlackLow="#E4D2BA" ChromeBlackMedium="#1C130E" ChromeBlackMediumLow="#2A1D15"
-            ChromeDisabledHigh="#5A4232" ChromeDisabledLow="#8C7462" ChromeGray="#A8907C" ChromeHigh="#A8907C"
-            ChromeLow="#33241A" ChromeMedium="#3E2C21" ChromeMediumLow="#4A3628" ChromeWhite="#FFFFFF"
-            ListLow="#3E2C21" ListMedium="#5A4232" />
-      </FluentTheme.Palettes>
-    </FluentTheme>
+    <FluentTheme />
     <Style Selector="Window">
-      <Setter Property="Background" Value="#2A1D15" />
-    </Style>
-    <Style Selector="TabItem">
-      <Setter Property="FontSize" Value="16" />
-      <Setter Property="MinHeight" Value="36" />
-    </Style>
-    <Style Selector="TextBox.console">
-      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, DejaVu Sans Mono, monospace" />
+      <Setter Property="FontFamily" Value="avares://MCServerManager/Assets#Minecraftia" />
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="TextBlock.muted">
-      <Setter Property="Opacity" Value="0.65" />
+      <Setter Property="Opacity" Value="0.75" />
     </Style>
     <Style Selector="TextBlock.h1">
-      <Setter Property="FontSize" Value="22" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="24" />
+    </Style>
+
+    <Style Selector="Button">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="Transitions">
+        <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="0.23,1,0.32,1" /></Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.97)" />
+    </Style>
+    <Style Selector="Button.round">
+      <Setter Property="CornerRadius" Value="22" />
+      <Setter Property="Padding" Value="24,14" />
+      <Setter Property="FontSize" Value="16" />
+    </Style>
+    <!-- Buttons in the card colour, for on the page itself or on a panel in the page's strong colour. -->
+    <Style Selector="Button.card /template/ ContentPresenter#PART_ContentPresenter, Button.card:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.card:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Card}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="Button.card:pointerover">
+      <Setter Property="Opacity" Value="0.85" />
+    </Style>
+    <!-- Buttons on a coloured bar take the bar's own text colour. -->
+    <Style Selector="Button.flat /template/ ContentPresenter#PART_ContentPresenter, Button.flat:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.flat:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{Binding $parent[Button].Foreground}" />
+    </Style>
+    <Style Selector="Button.flat:pointerover">
+      <Setter Property="Opacity" Value="0.8" />
+    </Style>
+    <Style Selector="Button.flat:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="Button.link">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Padding" Value="0,2,0,0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="BorderThickness" Value="0,0,0,4" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.link /template/ ContentPresenter#PART_ContentPresenter, Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.link:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{Binding $parent[Button].BorderBrush}" />
+    </Style>
+    <Style Selector="Button.link:pointerover">
+      <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12,7,0,7" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="local|SettingsTab ComboBox">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Bg}" />
     </Style>
   </Application.Styles>
 </Application>

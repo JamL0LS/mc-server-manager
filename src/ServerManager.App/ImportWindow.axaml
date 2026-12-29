@@ -37,7 +37,7 @@
       <HyperlinkButton Content="Minecraft EULA" NavigateUri="https://aka.ms/MinecraftEULA" Padding="0" VerticalAlignment="Center" />
     </StackPanel>
 
-    <TextBlock x:Name="ErrorText" Foreground="#FF6B6B" TextWrapping="Wrap" IsVisible="False" />
+    <TextBlock x:Name="ErrorText" Foreground="{DynamicResource Bad}" TextWrapping="Wrap" IsVisible="False" />
 
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button Content="Cancel" Click="Cancel_Click" />

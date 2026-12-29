@@ -12,12 +12,12 @@ public class MapTests
     static void Int(BinaryWriter w, int v) => w.Write(BinaryPrimitives.ReverseEndianness(v));
     static void Longs(BinaryWriter w, string name, long[] a) { w.Write((byte)12); Name(w, name); Int(w, a.Length); foreach (var l in a) w.Write(BinaryPrimitives.ReverseEndianness(l)); }
 
-    static byte[] Chunk(int surfaceY)
+    static byte[] Chunk(int surfaceY, bool new264 = false)
     {
         var ms = new MemoryStream();
         var w = new BinaryWriter(ms);
         w.Write((byte)10); Name(w, "");
-        w.Write((byte)8); Name(w, "Status"); Name(w, "minecraft:full");
+        w.Write((byte)8); Name(w, new264 ? "status" : "Status"); Name(w, "minecraft:full");
         w.Write((byte)3); Name(w, "yPos"); Int(w, -4);
         // heightmap value = y - minY + 1, 9 bits, 7 per long
         long h = surfaceY + 64 + 1, packed = 0;
@@ -27,8 +27,9 @@ public class MapTests
         w.Write((byte)1); Name(w, "Y"); w.Write((sbyte)(surfaceY >> 4));
         w.Write((byte)10); Name(w, "block_states");
         w.Write((byte)9); Name(w, "palette"); w.Write((byte)10); Int(w, 2);
-        w.Write((byte)8); Name(w, "Name"); Name(w, "minecraft:stone"); w.Write((byte)0);
-        w.Write((byte)8); Name(w, "Name"); Name(w, "minecraft:water"); w.Write((byte)0);
+        // 26.4 mixes {"": name} and {id, properties} in one list.
+        w.Write((byte)8); Name(w, new264 ? "id" : "Name"); Name(w, "minecraft:stone"); w.Write((byte)0);
+        w.Write((byte)8); Name(w, new264 ? "" : "Name"); Name(w, "minecraft:water"); w.Write((byte)0);
         // 4 bits per block; every block is palette entry 1 (water)
         Longs(w, "data", Enumerable.Repeat(0x1111111111111111L, 256).ToArray());
         w.Write((byte)0); // end block_states
@@ -39,12 +40,14 @@ public class MapTests
         return z.ToArray();
     }
 
-    [Fact]
-    public void RendersTopBlockColour()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RendersTopBlockColour(bool new264)
     {
         var world = Directory.CreateTempSubdirectory().FullName;
         Directory.CreateDirectory(Path.Combine(world, "region"));
-        var c = Chunk(62);
+        var c = Chunk(62, new264);
         var region = new byte[8192 + 4096];
         BinaryPrimitives.WriteInt32BigEndian(region, (2 << 8) | 1); // chunk 0,0 at sector 2
         BinaryPrimitives.WriteInt32BigEndian(region.AsSpan(8192), c.Length + 1);
@@ -56,6 +59,9 @@ public class MapTests
         Assert.Equal(1, r.Chunks);
         Assert.Equal(0xFF3F76E4u, r.Pixels[32 * 64 + 32]); // block 0,0 is water
         Assert.Equal(0u, r.Pixels[0]); // -32,-32 not generated
+
+        // Around another middle: block 0,0 moves to the top left corner.
+        Assert.Equal(0xFF3F76E4u, WorldMap.Render(world, 32, 32, 32).Pixels[0]);
 
         // 26.1+ layout
         var modern = Path.Combine(world, "dimensions", "minecraft", "overworld");

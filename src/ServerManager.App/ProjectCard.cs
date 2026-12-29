@@ -48,17 +48,17 @@ class ProjectCard : Border
         _hit = hit;
         Padding = new Thickness(10, 8);
         CornerRadius = new CornerRadius(6);
-        Background = new SolidColorBrush(Color.Parse("#22FFFFFF"));
+        this.Paint(BackgroundProperty, "Card");
         Margin = new Thickness(0, 0, 0, 6);
         Cursor = new Cursor(StandardCursorType.Hand);
 
         var icon = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(8), ClipToBounds = true,
-            Background = new SolidColorBrush(Color.Parse("#33FFFFFF")), Child = Images.Async(hit.IconUrl, 56, 56, 112),
-            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 12, 0) };
+            Child = Images.Async(hit.IconUrl, 56, 56, 112),
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 12, 0) }.Paint(BackgroundProperty, "Line");
         var text = new StackPanel { Children =
         {
-            new TextBlock { Text = hit.Title, FontWeight = FontWeight.SemiBold, FontSize = 15 },
-            new TextBlock { Text = $"by {hit.Author} · {Win.Downloads(hit.Downloads)} downloads · click for details", FontSize = 11, Opacity = 0.6 },
+            new TextBlock { Text = hit.Title, FontSize = 16 },
+            new TextBlock { Text = $"by {hit.Author} · {Win.Downloads(hit.Downloads)} downloads · click for details", FontSize = 12, Opacity = 0.6 },
             new TextBlock { Text = hit.Description, TextWrapping = TextWrapping.Wrap, Opacity = 0.85, MaxLines = 2 },
         } };
         action.VerticalAlignment = VerticalAlignment.Center;
@@ -128,6 +128,7 @@ class ProjectCard : Border
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new Image { Source = bmp, Stretch = Stretch.Uniform, Margin = new Thickness(8) },
         };
+        Biome.Current.Dress(w);
         await w.ShowDialog(owner);
     }
 }

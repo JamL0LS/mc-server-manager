@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <AssemblyName>MCServerManager</AssemblyName>
-    <Version>0.7.8</Version>
+    <Version>0.8.0</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <!-- Release build: one self-contained .exe (dotnet publish -c Release -r win-x64) -->
@@ -22,13 +22,14 @@
     <PackageReference Include="Avalonia" Version="11.3.23" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\app.ico" />
+    <AvaloniaResource Include="Assets\Minecraftia-Regular.ttf" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Shots" Condition="'$(Configuration)' == 'Debug'" /> <!-- screenshot check -->
     <ProjectReference Include="..\ServerManager.Core\ServerManager.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -56,6 +56,16 @@ public class ScheduledTask
             _ => "Restart the server",
         }) + (Daily ? $" every day at {Time}" : $" every {EveryMinutes} minutes");
 
+    /// <summary>When the task runs next, or null if it's off or its time can't be read.</summary>
+    public DateTime? NextRun(DateTime now)
+    {
+        if (!Enabled) return null;
+        if (!Daily) return (LastRun == default ? now : LastRun) + TimeSpan.FromMinutes(Math.Max(1, EveryMinutes));
+        if (!TimeSpan.TryParse(Time, out var t)) return null;
+        var today = now.Date + t;
+        return today > now ? today : today.AddDays(1);
+    }
+
     /// <summary>True when the task should run now. A new task waits for its next slot.</summary>
     public bool IsDue(DateTime now)
     {

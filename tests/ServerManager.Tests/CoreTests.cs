@@ -128,6 +128,17 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void SettingsRoundTripAndSurviveABrokenFile()
+    {
+        AppPaths.DataDir = Sub("data3");
+        Assert.Equal(2, AppSettings.Load().Volume);
+        new AppSettings { Volume = 0 }.Save();
+        Assert.Equal(0, AppSettings.Load().Volume);
+        File.WriteAllText(Path.Combine(AppPaths.DataDir, "settings.json"), "{oops");
+        Assert.Equal(2, AppSettings.Load().Volume);
+    }
+
+    [Fact]
     public void RemembersServersFolder()
     {
         AppPaths.DataDir = Sub("data2");

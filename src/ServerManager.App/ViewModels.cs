@@ -63,9 +63,21 @@ public partial class ServerViewModel : ObservableObject
     public ObservableCollection<double> MsptHistory { get; } = [];
     /// <summary>Names of players online now, from join/leave lines in the console.</summary>
     public ObservableCollection<string> OnlinePlayers { get; } = [];
+    /// <summary>Players the whitelist kept out since the app started, newest first.</summary>
+    public ObservableCollection<string> Waiting { get; } = [];
     [ObservableProperty] private string _tpsText = "";
     [ObservableProperty] private string _lagWarning = "";
+    /// <summary>When the server last fell behind, and why it last crashed, for the Today page.</summary>
+    public DateTime? LagAt { get; private set; }
+    public string CrashText { get; private set; } = "";
+    /// <summary>The latest thing worth knowing, shown in the command bar.</summary>
+    [ObservableProperty] private string _lastNote = "";
+    /// <summary>What the server uses now: CPU in percent, memory in GB.</summary>
+    public double Cpu { get; private set; }
+    public double RamGb { get; private set; }
     [ObservableProperty] private string _usageText = "";
+    /// <summary>Settings changed since the server started. They count once it restarts.</summary>
+    public HashSet<string> WaitingForRestart { get; } = [];
     /// <summary>A long job (backup, restore, export) in progress, shown in the header from any tab.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsBusy))] private string _busyText = "";
     [ObservableProperty] private double _busyPercent;
@@ -96,7 +108,9 @@ public partial class ServerViewModel : ObservableObject
         Process.Output += line => { lock (_pending) _pending.Add(line); };
         Process.StateChanged += () => Dispatcher.UIThread.Post(() =>
         {
+            if (Process.State is ServerState.Stopped or ServerState.Starting) WaitingForRestart.Clear();
             OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(PlayingText));
             OnPropertyChanged(nameof(StatusBrush));
             OnPropertyChanged(nameof(StatusBg));
             OnPropertyChanged(nameof(IsStopped));
@@ -113,9 +127,11 @@ public partial class ServerViewModel : ObservableObject
         {
             if (byUser || code == 0) { _ = Discord.Send(Entry.DiscordWebhook, $"🔴 **{Entry.Name}** stopped."); return; }
             var r = CrashAnalyzer.Analyze(Entry, Process.StartedAt);
+            CrashText = $"It crashed at {DateTime.Now:t}. {r.Summary}";
             _ = Discord.Send(Entry.DiscordWebhook, $"💥 **{Entry.Name}** crashed. {r.Summary}");
             Crashed?.Invoke(this, r);
         });
+        OnlinePlayers.CollectionChanged += (_, _) => OnPropertyChanged(nameof(PlayingText));
         // Polls /tick query for the TPS graph; output is hidden from the console.
         new DispatcherTimer(TimeSpan.FromSeconds(10), DispatcherPriority.Background, (_, _) =>
         {
@@ -132,13 +148,14 @@ public partial class ServerViewModel : ObservableObject
 
     void UpdateUsage()
     {
-        if (Process.Usage() is not { } u) { UsageText = ""; _lastUsage = null; return; }
+        if (Process.Usage() is not { } u) { Cpu = RamGb = 0; UsageText = ""; _lastUsage = null; return; }
         var now = DateTime.Now;
         var cpu = _lastUsage is { } last
             ? (u.Cpu - last.Cpu).TotalMilliseconds / (now - last.At).TotalMilliseconds / Environment.ProcessorCount * 100
             : 0;
         _lastUsage = (u.Cpu, now);
-        UsageText = $"CPU {Math.Clamp(cpu, 0, 100):0}%  ·  RAM {u.Ram / 1073741824.0:0.0} GB";
+        (Cpu, RamGb) = (Math.Clamp(cpu, 0, 100), u.Ram / 1073741824.0);
+        UsageText = $"CPU {Cpu:0}%  ·  RAM {RamGb:0.0} GB";
     }
 
     void Flush()
@@ -164,14 +181,17 @@ public partial class ServerViewModel : ObservableObject
                 MsptHistory.Add(mspt);
                 if (MsptHistory.Count > 60) MsptHistory.RemoveAt(0);
                 TpsText = $"TPS {Math.Min(20, 1000 / Math.Max(mspt, 0.01)):0.0}  ·  MSPT {mspt:0.0} ms";
+                if (mspt > 50) LagAt = DateTime.Now;
                 if (mspt > 50) LagWarning = $"⚠ Lagging at {DateTime.Now:t}: ticks take {mspt:0} ms (over 50 ms means the server can't keep up).";
                 continue;
             }
             if (polling && LogParse.IsTickQueryOutput(line)) continue;
+            if (LogParse.IsCantKeepUp(line)) LagAt = DateTime.Now;
             if (LogParse.IsCantKeepUp(line)) LagWarning = $"⚠ Lag spike at {DateTime.Now:t}. The server fell behind.";
             if (LogParse.Joined(line) is { } j)
             {
                 if (!OnlinePlayers.Contains(j)) OnlinePlayers.Add(j);
+                Waiting.Remove(j);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"➡️ {j} joined **{Entry.Name}**");
             }
             else if (LogParse.Left(line) is { } l)
@@ -179,7 +199,14 @@ public partial class ServerViewModel : ObservableObject
                 OnlinePlayers.Remove(l);
                 if (Entry.DiscordJoins) _ = Discord.Send(Entry.DiscordWebhook, $"⬅️ {l} left **{Entry.Name}**");
             }
-            toAdd.Add(new LogLine(line, LogParse.Classify(line)));
+            else if (LogParse.Refused(line) is { } r)
+            {
+                if (!Waiting.Contains(r)) Waiting.Insert(0, r);
+                LastNote = $"{r} wants to join. Let them in on Players.";
+            }
+            var level = LogParse.Classify(line);
+            toAdd.Add(new LogLine(line, level));
+            if (level is LogLevel.Manager or LogLevel.Chat) LastNote = LogParse.Message(line);
         }
         // A huge burst (modded startup) replaces the console in one go instead of thousands of single removals.
         if (toAdd.Count >= MaxLines) { Lines.Clear(); toAdd = toAdd[^MaxLines..]; }
@@ -225,6 +252,7 @@ public partial class ServerViewModel : ObservableObject
     public string Folder => Entry.Folder;
     public bool IsStopped => Process.State == ServerState.Stopped;
     public bool IsActive => !IsStopped;
+    public bool IsRunning => Process.State == ServerState.Running;
 
     public string StatusText => Process.State switch
     {
@@ -233,6 +261,10 @@ public partial class ServerViewModel : ObservableObject
         ServerState.Stopping => "Stopping",
         _ => "Stopped",
     };
+
+    /// <summary>The line under the server's name.</summary>
+    public string PlayingText => Process.State != ServerState.Running ? StatusText
+        : OnlinePlayers.Count == 0 ? "Nobody playing" : $"{OnlinePlayers.Count} playing";
 
     public IBrush StatusBg => new SolidColorBrush(((ISolidColorBrush)StatusBrush).Color, 0.18);
 
@@ -306,6 +338,8 @@ public partial class ServerViewModel : ObservableObject
         PortConflict = "";
         _tickSupported = true;
         LagWarning = "";
+        LagAt = null;
+        CrashText = "";
         await Process.Start();
         _save(); // one-time start options were used up
     }
@@ -354,7 +388,7 @@ public partial class ServerViewModel : ObservableObject
                 await Process.Restart();
                 break;
             case "Backup":
-                BusyText = "⏳ Scheduled backup...";
+                BusyText = "Scheduled backup...";
                 string file;
                 try { file = await Backup("scheduled"); }
                 finally { BusyText = ""; }
@@ -372,6 +406,16 @@ public partial class ServerViewModel : ObservableObject
         if (running) { Process.Send("save-off", echo: false); Process.Send("save-all flush", echo: false); await Task.Delay(TimeSpan.FromSeconds(5)); }
         try { return await Backups.Create(Entry, label, pct: BusyProgress()); }
         finally { if (running) Process.Send("save-on", echo: false); }
+    }
+
+    /// <summary>Backs up from the Today page; progress shows in the command bar.</summary>
+    public async Task BackupNow()
+    {
+        if (IsBusy) return;
+        BusyText = "Backing up...";
+        try { Log($"Backup saved: {Path.GetFileName(await Backup("manual"))}"); }
+        catch (Exception ex) { Log($"Backup failed: {ex.Message}"); }
+        finally { BusyText = ""; }
     }
 
     [ObservableProperty] private bool _eulaNeeded;
