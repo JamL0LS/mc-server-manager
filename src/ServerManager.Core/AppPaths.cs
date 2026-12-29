@@ -56,6 +56,9 @@ public class AppSettings
     /// <summary>Where players download hosted resource packs from.</summary>
     public int PackPort { get; set; } = 8765;
 
+    /// <summary>Id of the server that gets people who type just the shared address.</summary>
+    public string DoorDefault { get; set; } = "";
+
     static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
     static AppSettings? _current;
     public static AppSettings Current => _current ??= Load();

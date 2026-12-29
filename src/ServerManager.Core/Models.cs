@@ -34,6 +34,14 @@ public class ServerEntry
     /// <summary>Paper only: Geyser and Floodgate were set up, so phones and consoles can join.</summary>
     public bool Crossplay { get; set; }
 
+    /// <summary>Short name on the one-address front door, or "" when the server isn't on it.</summary>
+    public string DoorName { get; set; } = "";
+    /// <summary>The server.properties values from before the front door, put back when it's turned off.</summary>
+    public Dictionary<string, string> BeforeDoor { get; set; } = [];
+    /// <summary>Only on the front door: stop when nobody is on, start again when someone joins.</summary>
+    public bool SleepWhenEmpty { get; set; }
+    public int SleepMinutes { get; set; } = 10;
+
     public string Summary => Type switch
     {
         ServerType.Fabric or ServerType.NeoForge => $"{Type} {McVersion} ({LoaderVersion})",
