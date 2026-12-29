@@ -51,12 +51,12 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
-    public void DetectsPaperAsCustomJar()
+    public void DetectsPaper()
     {
         var d = Sub("p");
         MakeJar(Path.Combine(d, "paper-1.21.4.jar"), """{"id":"1.21.4"}""", "io/papermc/paperclip/Main.class");
         var r = Detector.Detect(d);
-        Assert.Equal(ServerType.CustomJar, r.Type);
+        Assert.Equal(ServerType.Paper, r.Type);
         Assert.Equal("paper-1.21.4.jar", r.Jar);
     }
 

@@ -119,6 +119,8 @@ public static class Scenes
         new(330, 686, Day, Plains) { Movers = (s, _) => [Cow(s, 420, 3, .3f, 0), Cow(s, 520, 4, 1.4f, 1), Cow(s, 1010, 3, .6f, 2)] },
         new(440, 684, new(0, 0, 1, true), End) { Motes = (s, t, w, h, _) => Drift(s, 22, 6, (i, r) =>
             { var p = Frac(t / (4 + r(1) * 3) + r(2)); return new("glitter_" + (int)((1 - p) * 7.9), i < 9 ? w / 2 + s.Sx(90) - 50 + r(3) * 110 : r(3) * w, i < 9 ? 40 + r(4) * 330 : 440 - p * 110, 1, Fade(p, 5, 3), i % 2 != 0 ? 0x8E3FBFu : 0xC77BE8u); }) },
+        new(250, 686, new(0, .04f, 1), Trial) { Motes = (s, t, w, h, _) => Drift(s, 24, 9, (i, r) =>
+            { var p = Frac(t / (2 + r(1) * 2) + r(2)); return new("flame", s.Sx(i % 2 != 0 ? 420 : 1090) + w / 2 - 14 + r(3) * 28, 150 - p * 46, 1, Fade(p, 5, 2)); }) },
         new(140, 692, Day, Redstone) { Motes = (s, t, w, h, _) => Enumerable.Range(0, 3).Select(i =>
             { var p = Frac(t / 1.8 + i / 3.0); return new Mote("note", 42 + i * 6, 44 - p * 34, 1, Math.Min(1, Math.Min(p * 12, (1 - p) * 1.6)), new uint[] { 0xD93AD0, 0x3ACB55, 0xE8A21C }[i]); }) },
         new(310, 694, new(14, Tint: new(.6f, .84f, .93f)), Ocean) { Movers = (s, _) => Fishes(s), Motes = (s, t, w, h, top) => Drift(s, 30, 7, (i, r) =>
@@ -269,6 +271,30 @@ public static class Scenes
             s.Stand(Creatures.Enderman, a.Texture("entity/enderman/enderman"), at with { Limbs = new() { ["ra"] = (new(-.3f, 0, 0), default), ["la"] = (new(.3f, 0, 0), default) } });
             s.Stand(Creatures.Enderman[..1], a.Texture("entity/enderman/enderman_eyes"), at with { Lift = .02f }, true);
         });
+    }
+
+    /// <summary>A trial chamber: tuff and copper, with spawners, a vault and crafters at work.</summary>
+    static void Trial(Stage g)
+    {
+        var s = g.S;
+        g.Land((c, d) => d < Stage.Edge(c, 4, 41) ? null : Vox.Noise(c / 6, d / 5.0, 23) > .66 && d < 3 ? 1 : 0,
+            (c, d, _) => (d is 3 or 4) && c % 10 == 0 ? "waxed_copper_bulb[lit=true]" : Vox.Hash((int)c, d, 6) > .86 ? "chiseled_tuff_bricks" : Vox.Hash((int)c, d, 7) > .8 ? "polished_tuff" : "tuff_bricks", (_, _, _) => "tuff");
+        void Post(int sx, int d, int n, string copper) => g.Spot(sx, d, (x, y, z) =>
+        {
+            for (int i = 0; i < n; i++) s.Set(x, y + i, z, i % 2 != 0 ? copper : "chiseled_copper");
+            s.Set(x, y + n, z, "waxed_copper_bulb[lit=true]");
+        });
+        g.Spot(110, 0, (x, y, z) =>
+        {
+            foreach (var a in new[] { -2, 2 }) for (int i = 0; i < 4; i++) s.Set(x + a, y + i, z - a, i % 2 != 0 ? "cut_copper" : "chiseled_copper");
+            for (int i = -2; i <= 2; i++) { s.Set(x + i, y + 4, z - i, i != 0 ? "chiseled_copper" : "waxed_copper_bulb[lit=true]"); if (i < 2) s.Set(x + i + 1, y + 4, z - i, "cut_copper"); }
+        });
+        Post(300, 1, 2, "cut_copper"); Post(980, 1, 2, "weathered_copper"); Post(1240, 0, 3, "oxidized_cut_copper"); Post(690, 0, 1, "oxidized_copper");
+        foreach (var sx in new[] { 420, 1090 }) g.Spot(sx, 2, (x, y, z) => s.Set(x, y, z, "trial_spawner[trial_spawner_state=active]"));
+        g.Spot(560, 1, (x, y, z) => { s.Set(x, y, z, "crafter[orientation=south_up,crafting=true]"); s.Set(x + 1, y, z, "crafter[orientation=south_up]"); s.Set(x, y + 1, z, "hopper"); });
+        g.Spot(850, 2, (x, y, z) => s.Set(x, y, z, "vault[facing=south,vault_state=active]"));
+        g.Spot(780, 2, (x, y, z) => s.Set(x, y, z, "heavy_core"));
+        g.Spot(1160, 2, (x, y, z) => s.Set(x, y, z, "chest"));
     }
 
     static void Redstone(Stage g)
@@ -494,6 +520,9 @@ public static class Scenes
             }
             g.Scatter(40, 103, b => b == "end_stone", (x, y, z, i) => { var n = 2 + i % 4; for (int j = 0; j < n; j++) g.S.Set(x, y + j, z, "chorus_plant"); g.S.Set(x, y + n, z, "chorus_flower"); });
         }),
+        new(696, new(0, .1f, 1), [0x23271F, 0x383D35, 0x4C524A], new(64, 70, 63), .15f, .85f, g =>
+            Walls(g, 141, (c, d, _) => (c + d * 3) % 34 == 0 ? "waxed_copper_bulb[lit=true]" : "tuff_bricks",
+                (c, d, j) => j % 6 == 0 ? "cut_copper" : j % 6 == 3 && c % 8 == 0 ? "waxed_copper_bulb[lit=true]" : "tuff_bricks")),
         new(700, new(9, .1f), [0x8E8E92, 0xA6A6A8, 0xBDBDBD], new(176, 176, 178), .35f, .85f, g =>
             Walls(g, 151, (c, d, _) => Vox.Hash(c, d, 3) > .965 ? "redstone_block" : "stone", (c, d, j) => Vox.Hash(c, d, j) > .93 ? "andesite" : "stone")),
         new(700, new(14, Tint: new(.6f, .84f, .93f)), [0x2F8FA6, 0x17687C, 0x0C4654], new(16, 82, 98), .4f, .93f, g =>

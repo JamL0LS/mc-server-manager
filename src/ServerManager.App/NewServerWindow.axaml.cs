@@ -8,7 +8,7 @@ namespace ServerManager.App;
 
 public partial class NewServerWindow : Window
 {
-    static readonly ServerType[] Types = [ServerType.Vanilla, ServerType.Fabric, ServerType.NeoForge, ServerType.Calcite];
+    static readonly ServerType[] Types = [ServerType.Vanilla, ServerType.Fabric, ServerType.NeoForge, ServerType.Paper, ServerType.Calcite];
     bool _busy;
     int _loadId;
 
@@ -16,7 +16,7 @@ public partial class NewServerWindow : Window
     {
         InitializeComponent();
         Biome.Current.Dress(this);
-        TypeBox.ItemsSource = new[] { "Vanilla", "Fabric (mods)", "NeoForge (mods)", "Calcite (vanilla, no Java needed)" };
+        TypeBox.ItemsSource = new[] { "Vanilla", "Fabric (mods)", "NeoForge (mods)", "Paper (plugins)", "Calcite (vanilla, no Java needed)" };
         NameBox.TextChanged += (_, _) => UpdateFolder();
         TypeBox.SelectedIndex = 0;
         UpdateFolder();
@@ -45,6 +45,7 @@ public partial class NewServerWindow : Window
         {
             ServerType.Fabric => "Lightweight mod loader. Most performance mods (Lithium, etc.) are Fabric.",
             ServerType.NeoForge => "Mod loader for big content mods. Installing takes a few minutes the first time.",
+            ServerType.Paper => "A faster server that runs plugins. Phones and consoles can join it too, on the Connect page.",
             ServerType.Calcite => "A from-scratch server that plays like vanilla. Beta, latest Minecraft only, no mods. Datapacks and resource packs work.",
             _ => "The official Minecraft server, no mods.",
         };

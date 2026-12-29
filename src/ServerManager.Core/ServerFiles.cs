@@ -58,6 +58,11 @@ public static class Content
 
     public static string ModsDir(ServerEntry e) => Path.Combine(e.Folder, "mods");
 
+    public static string PluginsDir(ServerEntry e) => Path.Combine(e.Folder, "plugins");
+
+    /// <summary>Where this server's add-ons go: plugins for Paper, mods for the rest.</summary>
+    public static string AddonsDir(ServerEntry e) => e.Type == ServerType.Paper ? PluginsDir(e) : ModsDir(e);
+
     public static string WorldDir(ServerEntry e)
     {
         var level = PropertiesFile.Load(Path.Combine(e.Folder, "server.properties"))
@@ -173,6 +178,14 @@ public static class Content
                 var j = JsonNode.Parse(s, documentOptions: new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
                 return ((string?)j?["name"] ?? (string?)j?["id"], (string?)j?["version"]);
             }
+            if ((zip.GetEntry("paper-plugin.yml") ?? zip.GetEntry("plugin.yml")) is { } pe)
+            {
+                using var r = new StreamReader(pe.Open());
+                var yml = r.ReadToEnd();
+                // Only the two top-level lines are needed, so no YAML reader.
+                string? Top(string key) => Regex.Match(yml, $@"(?m)^{key}:[ \t]*[""']?([^""'#\r\n]*)").Groups[1].Value.Trim() is { Length: > 0 } v && !v.Contains("${") ? v : null;
+                return (Top("name"), Top("version"));
+            }
             var te = zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml");
             if (te != null)
             {
@@ -201,7 +214,7 @@ public static class ConfigFiles
 
     public static List<string> List(ServerEntry e)
     {
-        var roots = new[] { "config", "defaultconfigs", Path.Combine(Path.GetFileName(Content.WorldDir(e)), "serverconfig") };
+        var roots = new[] { "config", "defaultconfigs", Path.Combine(Path.GetFileName(Content.WorldDir(e)), "serverconfig"), "plugins" };
         return roots.Select(r => Path.Combine(e.Folder, r)).Where(Directory.Exists)
             .SelectMany(d => Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
             .Where(f => Exts.Contains(Path.GetExtension(f).ToLowerInvariant()) && new FileInfo(f).Length < 2_000_000)
@@ -216,6 +229,10 @@ public record PlayerRef(string Name, string Uuid);
 public static class PlayerLists
 {
     public static readonly string[] Files = ["whitelist.json", "ops.json", "banned-players.json"];
+
+    /// <summary>The console command for a player. Floodgate's Bedrock players (names starting with a dot) have their own whitelist command.</summary>
+    public static string Command(string command, string name) =>
+        name.StartsWith('.') && command.StartsWith("whitelist ") ? $"f{command} {name[1..]}" : $"{command} {name}";
 
     public static List<PlayerRef> Load(string folder, string file)
     {

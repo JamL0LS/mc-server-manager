@@ -458,6 +458,8 @@ public class SettingsTab : UserControl, IServerTab, IPick
 public class ContentTab : UserControl, IServerTab
 {
     public bool IsModsTab { get; set; }
+    /// <summary>With IsModsTab: the plugins folder of a Paper server instead of the mods folder.</summary>
+    public bool Plugins { get; }
     readonly TextBox _find = Look.Find("", 220);
     readonly TextBlock _title = Look.Title(""), _sub = Ui.Muted("");
     readonly Button _browse, _choose;
@@ -472,15 +474,16 @@ public class ContentTab : UserControl, IServerTab
     List<ContentItem> _items = [];
     bool _narrow;
 
-    public ContentTab()
+    public ContentTab(bool plugins = false)
     {
+        Plugins = plugins;
         _list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ContentItem[]>((pair, _) =>
         {
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions(_narrow ? "*" : "*,*"), ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 12) };
             for (int i = 0; i < (pair?.Length ?? 0); i++) g.Children.Add(Look.At(Card(pair![i]), i));
             return g;
         });
-        _browse = Look.Btn("search", "Browse Modrinth", async () => { if (_vm is not { } vm) return; await ModBrowser.Show(Ui.Owner(this), vm.Entry); Load(vm); }, true);
+        _browse = Look.Btn("search", "Browse Modrinth", async () => { if (_vm is not { } vm) return; await ModBrowser.Show(Ui.Owner(this), vm.Entry, Plugins); Load(vm); }, true);
         _browse.Height = 40;
         _choose = Ui.Btn("Choose a file", () => _ = AddFiles());
         _find.TextChanged += (_, _) => Fill();
@@ -495,7 +498,7 @@ public class ContentTab : UserControl, IServerTab
         var strip = new Panel { Margin = new Thickness(0, 8, 14, 0), Children = { new Border { CornerRadius = new CornerRadius(8), Opacity = .8 }.Paint(Border.BackgroundProperty, "Bg"), outline, drop } };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(strip, Dock.Bottom);
-        Content = new DockPanel { Children = { top, strip, Look.Scope(Biome.Day, new ScrollViewer { Content = _list }) } };
+        Content = new DockPanel { Children = { top, strip, Look.Scope(plugins ? Biome.All[Biome.Plugins] : Biome.Day, new ScrollViewer { Content = _list }) } };
         Background = Brushes.Transparent; // so a file can be dropped on the empty parts too
         SizeChanged += (_, e) => { _find.Width = e.NewSize.Width < 760 ? 180 : 220; if (_narrow == (_narrow = e.NewSize.Width < 760)) return; Fill(); };
 
@@ -505,7 +508,7 @@ public class ContentTab : UserControl, IServerTab
             var paths = (Avalonia.Input.DataTransferExtensions.TryGetFiles(e.DataTransfer) ?? []).Select(f => f.TryGetLocalPath()).OfType<string>()
                 .Where(p => p.EndsWith(IsModsTab ? ".jar" : ".zip", StringComparison.OrdinalIgnoreCase)).ToList();
             if (paths.Count > 0) Act(() => Content_.Add(_dir, paths));
-            else _sub.Text = IsModsTab ? "Mods are .jar files. Nothing was added." : "Datapacks are .zip files. Nothing was added.";
+            else _sub.Text = Plugins ? "Plugins are .jar files. Nothing was added." : IsModsTab ? "Mods are .jar files. Nothing was added." : "Datapacks are .zip files. Nothing was added.";
         });
     }
 
@@ -513,15 +516,16 @@ public class ContentTab : UserControl, IServerTab
     {
         _vm = vm;
         var e = vm.Entry;
-        _dir = IsModsTab ? Content_.ModsDir(e) : Content_.DatapacksDir(e);
+        _dir = Plugins ? Content_.PluginsDir(e) : IsModsTab ? Content_.ModsDir(e) : Content_.DatapacksDir(e);
         _online = null;
         _items = IsModsTab ? Content_.ListMods(_dir) : Content_.ListDatapacks(_dir);
-        var what = IsModsTab ? "mod" : "datapack";
+        var what = Plugins ? "plugin" : IsModsTab ? "mod" : "datapack";
         var off = _items.Count(i => !i.Enabled);
         _title.Text = _items.Count == 0 ? $"No {what}s yet" : $"{_items.Count} {what}{(_items.Count == 1 ? "" : "s")}{(off > 0 ? $", {off} off" : "")}";
-        _sub.Text = IsModsTab ? $"Each one has to be for {e.Type} {e.McVersion}. Changes count after a restart."
+        _sub.Text = Plugins ? $"Each one has to work with Paper {e.McVersion}. Changes count after a restart."
+            : IsModsTab ? $"Each one has to be for {e.Type} {e.McVersion}. Changes count after a restart."
             : $"In the world \"{Path.GetFileName(Content_.WorldDir(e))}\". Type reload in the bar below, or restart, to use changes.";
-        _browse.IsVisible = IsModsTab && Modrinth.Loader(e.Type) != null;
+        _browse.IsVisible = IsModsTab && Modrinth.Loader(Plugins ? ServerType.Paper : e.Type) != null;
         _find.Watermark = $"Search your {what}s";
         _find.IsVisible = _items.Count > 6;
         if (!_find.IsVisible) _find.Text = "";
@@ -574,10 +578,10 @@ public class ContentTab : UserControl, IServerTab
     async Task AddFiles()
     {
         var types = IsModsTab
-            ? new FilePickerFileType("Mod files") { Patterns = ["*.jar"] }
+            ? new FilePickerFileType(Plugins ? "Plugin files" : "Mod files") { Patterns = ["*.jar"] }
             : new FilePickerFileType("Datapacks") { Patterns = ["*.zip"] };
         var files = await Ui.Owner(this).StorageProvider.OpenFilePickerAsync(new()
-        { Title = IsModsTab ? "Choose mod files" : "Choose datapacks", AllowMultiple = true, FileTypeFilter = [types] });
+        { Title = Plugins ? "Choose plugin files" : IsModsTab ? "Choose mod files" : "Choose datapacks", AllowMultiple = true, FileTypeFilter = [types] });
         var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         if (paths.Count > 0) Act(() => Content_.Add(_dir, paths));
     }
@@ -595,6 +599,8 @@ public class ConfigTab : UserControl, IServerTab
 {
     ServerViewModel? _vm;
     string? _current;
+    /// <summary>Show plugin settings files instead of mod ones.</summary>
+    public bool Plugins { get; init; }
     string _saved = "";
     readonly ListBox _files = new();
     readonly TextBox _editor = new() { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.NoWrap, Classes = { "console" } };
@@ -628,14 +634,15 @@ public class ConfigTab : UserControl, IServerTab
     {
         if (_vm != vm && !await ConfirmLeave()) return;
         _vm = vm;
-        var files = ConfigFiles.List(vm.Entry);
+        // Paper keeps its own files in config/, so they sit with the plugin ones.
+        var files = ConfigFiles.List(vm.Entry).Where(f => Plugins ? vm.Entry.Type == ServerType.Paper || f.StartsWith("plugins") : !f.StartsWith("plugins")).ToList();
         _switching = true;
         _files.ItemsSource = files;
         _files.SelectedItem = files.Contains(_current ?? "") ? _current : null;
         _switching = false;
         if (_files.SelectedItem == null) { _current = null; _editor.Text = ""; _saved = ""; _editor.IsEnabled = false; }
         _status.Text = files.Count == 0
-            ? "No config files yet. Mods create theirs the first time the server starts."
+            ? Plugins ? "No config files yet. Plugins create theirs the first time the server starts." : "No config files yet. Mods create theirs the first time the server starts."
             : "Pick a file on the left. Most changes need a restart.";
     }
 
@@ -824,10 +831,11 @@ public class PlayersTab : UserControl, IServerTab, IPick
         var vm = _vm!;
         if (!vm.IsStopped)
         {
-            vm.Process.Send($"{cmd} {name}");
+            vm.Process.Send(PlayerLists.Command(cmd, name));
             await Task.Delay(1500); // let the server write the file
             return null;
         }
+        if (name.StartsWith('.')) return "That's a Bedrock player. Start the server, then try again.";
         try
         {
             var p = await PlayerLists.Lookup(name);
@@ -844,7 +852,7 @@ public class PlayersTab : UserControl, IServerTab, IPick
     async Task<string?> RemovePlayer(string file, string cmd, string name)
     {
         var vm = _vm!;
-        if (!vm.IsStopped) { vm.Process.Send($"{cmd} {name}"); await Task.Delay(1500); }
+        if (!vm.IsStopped) { vm.Process.Send(PlayerLists.Command(cmd, name)); await Task.Delay(1500); }
         else if (PlayerLists.Load(vm.Folder, file).FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } p) PlayerLists.Remove(vm.Folder, file, p);
         return null;
     }

@@ -58,7 +58,7 @@ class TodayPage : UserControl, IServerTab
         }
         if (vm.IsStopped) Add("Start the server", () => _ = MainWindow.Open!.Power(), true);
         if (vm.IsRunning && vm.Waiting.FirstOrDefault() is { } asks)
-            Add($"Let {asks} in", () => { vm.Process.Send($"whitelist add {asks}"); vm.Waiting.Remove(asks); vm.LastNote = $"{asks} can join now."; Refresh(); }, true);
+            Add($"Let {asks} in", () => { vm.Process.Send(PlayerLists.Command("whitelist add", asks)); vm.Waiting.Remove(asks); vm.LastNote = $"{asks} can join now."; Refresh(); }, true);
         Add("Copy invite", async () =>
         {
             var host = vm.Entry.Domain;

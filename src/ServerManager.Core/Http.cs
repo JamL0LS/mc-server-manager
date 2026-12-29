@@ -19,7 +19,7 @@ public static class Http
 
     /// <summary>Downloads to a temp file then moves into place, so a failed download never leaves a half file.</summary>
     public static async Task Download(string url, string dest, IProgress<double>? progress = null,
-        string? sha1 = null, CancellationToken ct = default)
+        string? hash = null, CancellationToken ct = default)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         var tmp = dest + ".part";
@@ -39,11 +39,11 @@ public static class Http
                 if (total > 0) progress?.Report((double)done / total.Value);
             }
         }
-        if (sha1 != null)
+        if (hash != null)
         {
             await using var f = File.OpenRead(tmp);
-            var hash = Convert.ToHexStringLower(await SHA1.HashDataAsync(f, ct).ConfigureAwait(false));
-            if (!hash.Equals(sha1, StringComparison.OrdinalIgnoreCase))
+            var actual = Convert.ToHexStringLower(hash.Length == 64 ? await SHA256.HashDataAsync(f, ct).ConfigureAwait(false) : await SHA1.HashDataAsync(f, ct).ConfigureAwait(false));
+            if (!actual.Equals(hash, StringComparison.OrdinalIgnoreCase))
             {
                 f.Close();
                 File.Delete(tmp);

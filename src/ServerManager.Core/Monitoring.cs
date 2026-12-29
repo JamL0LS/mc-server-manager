@@ -62,10 +62,10 @@ public static partial class LogParse
     [GeneratedRegex(@"^\[[^\]]*?(\d\d:\d\d:\d\d)[^\]]*\]")] private static partial Regex TimeRx();
     [GeneratedRegex(@"\bWARN(ING)?\b")] private static partial Regex WarnRx();
     [GeneratedRegex(@"\]: (\w+ chat: )?(\[Not Secure\] )?<[^>]+> ")] private static partial Regex ChatRx();
-    [GeneratedRegex(@"\]: (?:System chat: )?(\w{2,16}) joined the game")] private static partial Regex JoinRx();
-    [GeneratedRegex(@"\]: (?:System chat: )?(\w{2,16}) left the game")] private static partial Regex LeftRx();
+    [GeneratedRegex(@"\]: (?:System chat: )?(\.?\w{2,16}) joined the game")] private static partial Regex JoinRx();
+    [GeneratedRegex(@"\]: (?:System chat: )?(\.?\w{2,16}) left the game")] private static partial Regex LeftRx();
     // Before 1.20.2 the name sat inside "com.mojang.authlib.GameProfile@1a2b[id=...,name=Steve,...]".
-    [GeneratedRegex(@"\]: Disconnecting (?:\S*GameProfile\S*\bname=)?(\w{2,16})\b.*: You are not white-?listed on this server")] private static partial Regex RefusedRx();
+    [GeneratedRegex(@"\]: Disconnecting (?:\S*GameProfile\S*\bname=)?(\.?\w{2,16})\b.*: You are not white-?listed on this server")] private static partial Regex RefusedRx();
     [GeneratedRegex(@"Average time per tick: ([\d.]+) ?ms")] private static partial Regex MsptRx();
 }
 

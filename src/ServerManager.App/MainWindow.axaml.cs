@@ -126,13 +126,15 @@ public partial class MainWindow : Window
         PowerButton.Click += (_, _) => _ = Power();
         ShowSound();
 
-        // Keyboard: Ctrl+1 to Ctrl+9 and Ctrl+Tab change page. Anything done by key skips the movement.
+        // Keyboard: Ctrl+1 to Ctrl+0 and Ctrl+Tab change page. Anything done by key skips the movement.
         AddHandler(KeyDownEvent, (_, e) =>
         {
             Motion.Instant = true;
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
-            if (e.Key is >= Key.D1 and <= Key.D9) { Go(e.Key - Key.D1); e.Handled = true; }
-            else if (e.Key == Key.Tab) { Go((_page + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? Biome.All.Length - 1 : 1)) % Biome.All.Length); e.Handled = true; }
+            var shown = Enumerable.Range(0, Biome.All.Length).Where(i => Tabs.Children[i].IsVisible).ToList(); // Plugins is only there for Paper
+            var n = e.Key is >= Key.D1 and <= Key.D9 ? e.Key - Key.D1 : e.Key == Key.D0 ? 9 : -1;
+            if (n >= 0 && n < shown.Count) { Go(shown[n]); e.Handled = true; }
+            else if (e.Key == Key.Tab) { Go(shown[(shown.IndexOf(_page) + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? shown.Count - 1 : 1)) % shown.Count]); e.Handled = true; }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerPressedEvent, (_, _) => Motion.Instant = false, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
@@ -146,6 +148,15 @@ public partial class MainWindow : Window
     void Maximize() => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     double _tabsWidth;
+
+    void ShowPluginsTab(bool show)
+    {
+        if (Tabs.Children[Biome.Plugins].IsVisible == show) return;
+        Tabs.Children[Biome.Plugins].IsVisible = LitTabs.Children[Biome.Plugins].IsVisible = show;
+        if (!show && _page == Biome.Plugins) Go(Biome.Today);
+        _tabsWidth = 0; // measure again, with one tab more or less
+        FitTabs();
+    }
 
     /// <summary>In a narrow window the tabs show only their blocks.</summary>
     void FitTabs()
@@ -186,6 +197,7 @@ public partial class MainWindow : Window
         Biome.Players => new PlayersTab(),
         Biome.World => new WorldsTab(),
         Biome.Mods => new Views(("Mods", new ContentTab { IsModsTab = true }, s => s.HasMods), ("Datapacks", new ContentTab(), null), ("Mod settings", new ConfigTab(), s => s.HasMods)),
+        Biome.Plugins => new Views(("Plugins", new ContentTab(plugins: true) { IsModsTab = true }, null), ("Plugin settings", new ConfigTab { Plugins = true }, null)),
         Biome.Events => new EventsPage(),
         Biome.Connect => new ShareTab(),
         _ => new SettingsTab(),
@@ -256,6 +268,7 @@ public partial class MainWindow : Window
         Players.Folder = _shown?.Folder ?? "";
         _state = (_shown?.IsStopped, _shown?.IsBusy);
         WhoChanged(null, null);
+        ShowPluginsTab(_shown?.HasPlugins == true);
         if (_page >= 0) Fill(_pages[_page]!);
         ShowPower();
         ShowNote();
@@ -499,10 +512,10 @@ public partial class MainWindow : Window
     async void OnCrash(ServerViewModel s, CrashResult r)
     {
         var willRestart = s.Entry.AutoRestart ? "\n\nAuto-restart will try to start it again." : "";
-        var choice = await (s.HasMods
-            ? Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", "Show me the mods")
+        var choice = await (s.HasMods || s.HasPlugins
+            ? Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK", s.HasMods ? "Show me the mods" : "Show me the plugins")
             : Dialogs.Choose(this, $"{s.Name} crashed", r.Summary + willRestart, "OK"));
-        if (choice == 1) { Vm.Selected = s; Go(Biome.Mods, "Mods"); }
+        if (choice == 1) { Vm.Selected = s; if (s.HasMods) Go(Biome.Mods, "Mods"); else Go(Biome.Plugins, "Plugins"); }
     }
 
     public async Task NewServer()
