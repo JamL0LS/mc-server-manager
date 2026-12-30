@@ -12,7 +12,7 @@ namespace ServerManager.App;
 /// <summary>The world as a map, with its worlds, resets and backups on panels over it.</summary>
 public class WorldsTab : UserControl, IServerTab
 {
-    static readonly Biome Paper = Biome.All[Biome.World] with { Dark = false, Bg = "#F7F6E4", Ink = "#1F2E14", Mut = "#536044", Card = "#DCE5BF", Acc = "#3B7A24", AccInk = "#FFFFFF", Line = "#C9D3A9" };
+    internal static readonly Biome Paper = Biome.All[Biome.World] with { Dark = false, Bg = "#F7F6E4", Ink = "#1F2E14", Mut = "#536044", Card = "#DCE5BF", Acc = "#3B7A24", AccInk = "#FFFFFF", Line = "#C9D3A9" };
     static readonly int[] Radius = [256, 512, 1024, 2048];
     // Drawn maps, so coming back to the page shows them at once.
     static readonly Dictionary<string, (Bitmap Map, string Text)> Maps = [];
