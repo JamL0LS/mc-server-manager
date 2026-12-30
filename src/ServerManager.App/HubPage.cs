@@ -18,7 +18,7 @@ partial class HubPage : UserControl
 {
     readonly MainViewModel _vm;
     readonly HubView _view;
-    readonly StackPanel _side = new() { Spacing = 10 };
+    readonly StackPanel _side = new() { Spacing = 10, Margin = new Thickness(0, 0, 14, 0) }; // room for the scroll bar
     readonly TextBlock _status = Look.Text("");
     int _spot = -1;
     bool _busy;
@@ -32,11 +32,11 @@ partial class HubPage : UserControl
         DockPanel.SetDock(back, Dock.Right);
         top.Children.Add(back);
         top.Children.Add(Look.Title("Your hub"));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,320"), RowDefinitions = new RowDefinitions("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(24, 12, 24, 16) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,320"), RowDefinitions = new RowDefinitions("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(24, 12, 24, 154) }; // 154 leaves the command bar clear, as on other pages
         Grid.SetColumnSpan(top, 2);
         grid.Children.Add(top);
         grid.Children.Add(Look.At(new Border { Child = _view, CornerRadius = new CornerRadius(8), ClipToBounds = true }, 0, 1));
-        grid.Children.Add(Look.At(new ScrollViewer { Content = _side }, 1, 1));
+        grid.Children.Add(Look.At(Look.Scope(WorldsTab.Paper, new ScrollViewer { Content = _side }), 1, 1)); // the same light panels as the World page
         Content = grid;
         Rebuild();
     }
@@ -131,8 +131,7 @@ partial class HubPage : UserControl
         var undo = Look.Btn("undo", "Previous layout", () => { layout.GoBack(); layout.Save(); Say("The earlier layout is back here. Publish to put it in the game."); Rebuild(); });
         undo.IsEnabled = layout.History.Count > 0;
         _side.Children.Add(Ui.Row(publish, undo));
-        _side.Children.Add(Ui.Muted(layout.Changed || _vm.Extras.Unpublished ? "Not published yet." : "Published."));
-        _side.Children.Add(_status);
+        _side.Children.Add(Look.Card(new StackPanel { Spacing = 6, Children = { Ui.Muted(layout.Changed || _vm.Extras.Unpublished ? "Not published yet." : "Published."), _status } }));
 
         var address = new TextBox { Text = hub.Entry.Domain, Watermark = "Found when you publish" };
         AutomationProperties.SetName(address, "Address friends use");
