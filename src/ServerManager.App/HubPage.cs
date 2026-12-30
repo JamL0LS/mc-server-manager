@@ -32,7 +32,7 @@ partial class HubPage : UserControl
         DockPanel.SetDock(back, Dock.Right);
         top.Children.Add(back);
         top.Children.Add(Look.Title("Your hub"));
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,320"), RowDefinitions = new RowDefinitions("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(24, 12, 24, 16) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,320"), RowDefinitions = new RowDefinitions("Auto,*"), ColumnSpacing = 16, Margin = new Thickness(24, 12, 24, 154) }; // 154 leaves the command bar clear, as on other pages
         Grid.SetColumnSpan(top, 2);
         grid.Children.Add(top);
         grid.Children.Add(Look.At(new Border { Child = _view, CornerRadius = new CornerRadius(8), ClipToBounds = true }, 0, 1));

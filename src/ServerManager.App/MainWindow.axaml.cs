@@ -353,9 +353,9 @@ public partial class MainWindow : Window
         var biome = Biome.All[Biome.World];
         var page = new HubPage(Vm, () => ShowHub(false));
         _hub = Look.Scope(biome, new Border { Child = page, Background = new SolidColorBrush(biome.Color(biome.Bg)) });
-        Grid.SetRow(_hub, 1);
-        Grid.SetRowSpan(_hub, 3);
-        _hub.ZIndex = 5;
+        Grid.SetRow(_hub, 2); // the server bar stays in view; the command bar (ZIndex 2) stays on top of the hub's ground
+        Grid.SetRowSpan(_hub, 2);
+        _hub.ZIndex = 1;
         Frame.Children.Add(_hub);
     }
 
