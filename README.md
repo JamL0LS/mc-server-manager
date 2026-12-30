@@ -2,7 +2,7 @@
 
 A Windows app to create, import, configure and run Minecraft servers: Vanilla, Fabric, NeoForge, Paper (plugins, and Bedrock players through Geyser) and Calcite.
 
-Download the latest `MCServerManager.exe` from [Releases](../../releases/latest). The app checks for updates on startup.
+Download the latest `MCServerManager.msi` from [Releases](../../releases/latest) to install it for your user (no admin rights), or `MCServerManager.exe` to run it without installing. The app checks for updates on startup.
 
 The World page's 3D map is made by [BlueMap](https://github.com/BlueMap-Minecraft/BlueMap) (MIT). The app downloads it, and Mojang's game file it needs, only when you turn the map on.
 

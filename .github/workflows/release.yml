@@ -1,4 +1,4 @@
-# Actions > Release > Run workflow builds the .exe and publishes it as release v<Version from the .csproj>,
+# Actions > Release > Run workflow builds the .exe and .msi and publishes it as release v<Version from the .csproj>,
 # which the app's updater reads.
 name: Release
 on:
@@ -8,6 +8,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.ver.outputs.v }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -27,3 +29,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: publish/MCServerManager.exe
           generate_release_notes: true
+  msi:
+    needs: release
+    uses: ./.github/workflows/msi.yml
+    with:
+      tag: v${{ needs.release.outputs.v }}
+      version: ${{ needs.release.outputs.v }}
