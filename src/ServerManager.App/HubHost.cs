@@ -47,22 +47,39 @@ public partial class MainViewModel
         else if (s.Entry.DoorName != "" && Core.Hub.AsksForHub(line) is { } back) Dispatcher.UIThread.Post(() => { if (Hub is { } hub) Send(back, s, hub); });
     };
 
+    void CollectReports()
+    {
+        if (Hub is not { Ready: true } hub) return;
+        foreach (var command in Core.Hub.Collect(Layout.Published, Extras)) hub.Process.Send(command, echo: false);
+    }
+
     /// <summary>Moves a player with the game's own /transfer, back through the front door, which remembers where to.</summary>
     void Send(string player, ServerViewModel from, ServerViewModel to)
     {
-        if (!_knocks.TryGetValue(player, out var k)) return;
-        var host = k.Host.Split('\0')[0].TrimEnd('.');
+        // Without a record of how they came in, the hub's own address is the best guess.
+        var (address, port) = _knocks.TryGetValue(player, out var k) ? (k.Host, k.Port) : (Hub?.Entry.Domain ?? "", DoorRules.Port);
+        var host = address.Split('\0')[0].TrimEnd('.');
         // The address is whatever the player's game sent, and it goes into a console command.
-        if (!Regex.IsMatch(host, @"^[A-Za-z0-9._:\-]{1,253}$")) return;
+        if (!Regex.IsMatch(host, @"^[A-Za-z0-9._:\-]{1,253}$"))
+        {
+            Note($"Couldn't send {player}: no usable address for them.");
+            Tell(player, "Couldn't send you over. Join again and retry.");
+            return;
+        }
         _picks[player] = (to.Entry.DoorName, DateTime.Now.AddMinutes(2));
-        from.Process.Send($"transfer {host} {k.Port} {player}");
+        Note($"Sending {player} to {to.Name}.");
+        from.Process.Send($"transfer {host} {port} {player}");
     }
+
+    /// <summary>A line in the hub's console, so a portal that does nothing can be traced.</summary>
+    void Note(string text) => Hub?.Log(text);
 
     void Tell(string player, string text, string? link = null) => Hub?.Process.Send(Core.Hub.Tell(player, text, link), echo: false);
 
     void Enter(string player, int spot)
     {
-        if (Hub == null || Layout.Published.FirstOrDefault(p => p.Spot == spot) is not { } portal) return;
+        if (Hub == null || Layout.Published.FirstOrDefault(p => p.Spot == spot) is not { } portal) { Note($"{player} used portal {spot}, which isn't published."); return; }
+        Note($"{player} walked into {portal.Title}'s portal.");
         if (Server(portal.ServerId) is not { } s || s.Entry.DoorName == "") { Tell(player, "That portal isn't connected yet."); return; }
         var key = _keys.Remove(player, out var k) && k.Spot == spot && DateTime.Now - k.At < TimeSpan.FromSeconds(10);
         var shut = Extras.Shut(s.Entry.Id, DoorRules.Whitelisted(s.Entry, player), key, Hub.OnlinePlayers.Count, Pressed(s.Entry.Id), DateTime.Now);
@@ -73,15 +90,17 @@ public partial class MainViewModel
     /// <summary>Takes a player in the hub to a server, waking it or saying what's in the way.</summary>
     void Travel(string player, ServerViewModel s, string title)
     {
-        if (Hub is not { } hub || !_knocks.TryGetValue(player, out var k)) return;
-        if (s.Entry.Protocol != 0 && k.Protocol != s.Entry.Protocol)
+        if (Hub is not { } hub) return;
+        var known = _knocks.TryGetValue(player, out var k);
+        k ??= new Knock(hub.Entry.Domain, 0, true, player, System.Net.IPAddress.Loopback);
+        if (known && s.Entry.Protocol != 0 && k.Protocol != s.Entry.Protocol)
         {
             _picks[player] = (s.Entry.DoorName, DateTime.Now.AddMinutes(30)); // coming back with the right version lands there
             Tell(player, $"{title} needs Minecraft {s.Entry.McVersion}. Join this address again with that version and you'll land there.");
             if (s.HasMods) _ = OfferMods(player, s);
             return;
         }
-        if (DoorRules.Decide(k with { Host = s.Entry.DoorName }, Connected, "") is not { } answer) return;
+        if (DoorRules.Decide(k with { Host = s.Entry.DoorName }, Connected, "") is not { } answer) { Note($"{s.Name} isn't on your one address."); return; }
         if (answer.Port != null) { Send(player, hub, s); return; }
         Tell(player, answer.Kick.Replace("Join again", "Stay here and you'll be sent over"));
         if (!s.IsStopped || s.Asleep) _waiting[player] = (s.Entry.Id, DateTime.Now.AddMinutes(5));
@@ -138,6 +157,7 @@ public partial class MainViewModel
             _shownPortals[p.Spot] = now;
             hub.Process.Send(Core.Hub.SetLook(p.Spot, look), echo: false);
             hub.Process.Send(Core.Hub.SetInfo(p.Spot, info), echo: false);
+            foreach (var command in Core.Hub.SetGlow(p.Spot, look)) hub.Process.Send(command, echo: false);
         }
         TickExtras(hub);
     }

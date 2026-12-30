@@ -53,8 +53,8 @@ public class HubExtrasTests : IDisposable
         var data = Path.Combine(hub.Folder, "world", "datapacks", "mcsmhub", "data", "mcsm", "function");
         string Read(string n) => File.ReadAllText(Path.Combine(data, n + ".mcfunction"));
         Assert.All(Read("games").Split('\n', StringSplitOptions.RemoveEmptyEntries), l => Assert.EndsWith(" keep", l));
-        Assert.True(Read("enter_0").IndexOf("mcsm:key:0") is var k && k > 0 && k < Read("enter_0").IndexOf("mcsm:portal:0"));
-        Assert.Contains("mcsm:button:w1", Read("tick"));
+        Assert.True(Read("enter_0").IndexOf("mcsm.say.key.0") is var k && k > 0 && k < Read("enter_0").IndexOf("mcsm.say.portal.0"));
+        Assert.Contains("mcsm.say.button.w1", Read("tick"));
         // Every function that is called has a file.
         foreach (var file in Directory.GetFiles(data))
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"function mcsm:(\w+)"))

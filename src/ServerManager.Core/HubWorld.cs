@@ -10,18 +10,34 @@ namespace ServerManager.Core;
 public static partial class Hub
 {
     // The player's name is read from the start of the line, so typing the same words into chat does nothing.
-    const string Head = @"^(?:\[[^\]]*\] ?)+: (?:\[Not Secure\] )?";
+    const string Head = @"^(?:\[[^\]]*\] ?)+: (?:System chat: )?(?:\[Not Secure\] )?";
     [GeneratedRegex(Head + @"\[(\.?\w{2,16})\] mcsm:(portal|key|button|start|done):(\w{1,12})\s*$")] private static partial Regex SaidRx();
 
-    /// <summary>What the datapack reported a player did.</summary>
+    // The same report as the app takes it back off the player: only the console sees that, not the chat.
+    [GeneratedRegex(Head + @"Removed tag 'mcsm\.say\.(portal|key|button|start|done)\.(\w{1,12})' from (\.?\w{2,16})\s*$")] private static partial Regex TookRx();
+
+    /// <summary>What the datapack reported a player did. Hubs published before 0.9.14 say it in chat.</summary>
     public static (string Player, string What, string Arg)? Said(string line) =>
-        SaidRx().Match(line) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value) : null;
+        TookRx().Match(line) is { Success: true } t ? (t.Groups[3].Value, t.Groups[1].Value, t.Groups[2].Value)
+        : SaidRx().Match(line) is { Success: true } m ? (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value) : null;
+
+    static string Report(string what, object arg) => $"tag @s add mcsm.say.{what}.{arg}";
+
+    /// <summary>Commands that collect the reports, a key before its portal and a start before its finish.</summary>
+    public static List<string> Collect(IReadOnlyList<Portal> portals, HubExtras x)
+    {
+        var tags = portals.Select(p => $"key.{p.Spot}").Concat(portals.Select(p => $"portal.{p.Spot}"))
+            .Concat(x.Wires.Where(w => w.When == WireWhen.Button).Select(w => $"button.{w.Id}"))
+            .Concat(x.On.Select(g => $"start.{g}")).Concat(x.On.Select(g => $"done.{g}"));
+        return [.. tags.Select(t => $"execute as @a[tag=mcsm.say.{t}] run tag @s remove mcsm.say.{t}")];
+    }
 
     public static string KeyItem(string serverId, string title) =>
         $"minecraft:tripwire_hook[minecraft:custom_data={{mcsm_key:\"{serverId}\"}},minecraft:item_name={Quote("Key to " + title)},minecraft:enchantment_glint_override=true]";
 
     public static string SetText(string tag, IEnumerable<string> lines) =>
-        $"data modify entity @e[type=text_display,tag={tag},limit=1] text set value {{text:{Quote(string.Join('\u0001', lines))}}}".Replace("\u0001", "\\n");
+        // Quoted line by line, or the line breaks are stripped with the other control characters.
+        $"data modify entity @e[type=text_display,tag={tag},limit=1] text set value {{text:\"{string.Join("\\n", lines.Select(l => Quote(l)[1..^1]))}\"}}";
 
     static string Label(double x, double y, double z, double scale, string tag, string text) =>
         $"summon minecraft:text_display {N(x)} {N(y)} {N(z)} {{Tags:[\"mcsm\",\"{tag}\"],{Display(scale)},text:{{text:{Quote(text)}}}}}";
@@ -36,9 +52,9 @@ public static partial class Hub
         // Keys: said just before the portal line, so the app knows the player carries it.
         foreach (var p in portals.Where(p => x.Locks.GetValueOrDefault(p.ServerId) is { Key: true }))
         {
-            var say = $"say mcsm:portal:{p.Spot}";
+            var say = Report("portal", p.Spot);
             f[Path($"enter_{p.Spot}")] = f[Path($"enter_{p.Spot}")].Replace(say,
-                $"execute if items entity @s container.* *[minecraft:custom_data~{{mcsm_key:\"{p.ServerId}\"}}] run say mcsm:key:{p.Spot}\n{say}");
+                $"execute if items entity @s container.* *[minecraft:custom_data~{{mcsm_key:\"{p.ServerId}\"}}] run {Report("key", p.Spot)}\n{say}");
         }
 
         // Buttons, in a row behind where players arrive.
@@ -52,7 +68,7 @@ public static partial class Hub
                 $"summon minecraft:interaction {N(bx)} {FloorY} {N(bz)} {{Tags:[\"mcsm\",\"mcsm.b_{w.Id}\"],width:0.8f,height:1.3f,response:1b}}",
                 Label(bx, FloorY + 1.4 + .5 * (i % 2), bz, .8, "mcsm.label", $"{w.Then} {title}"));
             Append("tick",
-                $"execute as @e[type=minecraft:interaction,tag=mcsm.b_{w.Id}] if data entity @s interaction on target run say mcsm:button:{w.Id}",
+                $"execute as @e[type=minecraft:interaction,tag=mcsm.b_{w.Id}] if data entity @s interaction on target run {Report("button", w.Id)}",
                 $"execute as @e[type=minecraft:interaction,tag=mcsm.b_{w.Id}] run data remove entity @s interaction");
             i++;
         }
@@ -69,8 +85,8 @@ public static partial class Hub
             Append($"{game}_leave", $"tag @s remove mcsm.on_{game}");
             Append("arrive", $"tag @s remove mcsm.on_{game}", $"tag @s remove mcsm.run_{game}");
         }
-        string[] Begin(string game) => [$"tag @s add mcsm.run_{game}", $"say mcsm:start:{game}"];
-        string[] Finish(string game) => [$"tag @s remove mcsm.run_{game}", $"say mcsm:done:{game}"];
+        string[] Begin(string game) => [$"tag @s add mcsm.run_{game}", Report("start", game)];
+        string[] Finish(string game) => [$"tag @s remove mcsm.run_{game}", Report("done", game)];
         void Board(string game, double bx, double bz) => Append("portals", Label(bx, FloorY + 2.5, bz, 1.2, $"mcsm.board_{game}", HubExtras.Games.First(g => g.Id == game).Name));
 
         if (x.On.Contains("parkour"))
