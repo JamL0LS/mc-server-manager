@@ -257,7 +257,7 @@ class Backdrop : Control
     static string Mode => AppSettings.Current.Background;
     string Key => $"{Mode} {(int)Bounds.Width}x{(int)Bounds.Height} {Game.Jar}";
 
-    public void Reset() { _far.Clear(); _clouds = null; InvalidateVisual(); Draw(); }
+    public void Reset() { _far.Clear(); _clouds = null; (_old, _in) = (-1, 0); InvalidateVisual(); Draw(); }
 
     public void Show(int page)
     {
@@ -285,6 +285,8 @@ class Backdrop : Control
             foreach (var k in _far.Keys.Where(k => k != _page && k != _old && k != page).Skip(3).ToList()) _far.Remove(k);
             if (job != _job) return;
         }
+        // Only a page change fades in. After a resize the new picture just takes the old one's place, or the screen would flash.
+        if (_in > 0) { InvalidateVisual(); return; }
         Motion.Run(this, this, "in", 400, 0, Motion.Out, t => { _in = t; InvalidateVisual(); });
     }
 
@@ -450,6 +452,8 @@ class Land3D : Control
                 Game.Copy(p.Pixels, p.W, i * Strip * Scale, strips[i]);
             }
             land = new(page, width, p, g, v, strips);
+            // After a resize the creatures stay on screen until their next picture is drawn.
+            if (!wave && _lands.FirstOrDefault(l => l.Page == page) is { } was) land.Shown = was.Shown;
             _lands.RemoveAll(l => l.Page == page);
             if (!wave) { Array.Clear(land.Down); land.Life = 1; land.Up = true; }
         }
@@ -493,7 +497,7 @@ class Land3D : Control
             var who = string.Join(',', _online);
             var land = Scenes.Lands[l.Page];
             if (land.Movers != null && (l.Who != who || l.Movers.Count == 0)) {
-                (l.Who, l.Movers, l.Shown) = (who, land.Movers(l.Stage, _online), []);
+                (l.Who, l.Movers) = (who, land.Movers(l.Stage, _online));
                 l.Buffers = new uint[]?[l.Movers.Count];
             }
             var (t, movers) = (Time, l.Movers);
