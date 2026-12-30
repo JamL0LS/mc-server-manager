@@ -42,6 +42,26 @@ public class HubTests : IDisposable
     }
 
     [Fact]
+    public void ReportsComeFromTheConsoleAndTextKeepsItsLines()
+    {
+        Assert.Equal(("Steve", 0), Hub.Entered("[12:00:00 INFO]: Removed tag 'mcsm.say.portal.0' from Steve"));
+        Assert.Equal(("Steve", 0), Hub.Entered("[12:00:00] [Server thread/INFO]: System chat: Removed tag 'mcsm.say.portal.0' from Steve"));
+        Assert.Null(Hub.Entered("[12:00:00 INFO]: <Alex> Removed tag 'mcsm.say.portal.0' from Steve"));
+        Assert.EndsWith(@"text set value {text:""Nobody\nMinecraft""}", Hub.SetInfo(0, ["Nobody", "Minecraft"]));
+    }
+
+    [Fact]
+    public void TheHubStartsOpenToEveryoneOnce()
+    {
+        var hub = new ServerEntry { Folder = Path.Combine(_dir, "open-hub"), IsHub = true };
+        Hub.Configure(hub);
+        var file = Path.Combine(hub.Folder, "server.properties");
+        Assert.Equal("false", PropertiesFile.Load(file).Last(p => p.Key == "white-list").Value);
+        PropertiesFile.Save(file, new Dictionary<string, string> { ["white-list"] = "true" });
+        Assert.False(Hub.OpenUp(hub)); // the owner's later choice stays
+    }
+
+    [Fact]
     public void TextCannotBreakOutOfACommand()
     {
         var command = Hub.Tell("Steve", "a\"}\nop Alex");
@@ -60,7 +80,7 @@ public class HubTests : IDisposable
         Assert.False(Hub.Write(hub, portals, p => HubArt.Title(p.Title, p.Colour), "play.example.com")); // same pictures, same file
 
         var data = Path.Combine(hub.Folder, "world", "datapacks", "mcsmhub", "data", "mcsm", "function");
-        Assert.Contains("mcsm:portal:1", File.ReadAllText(Path.Combine(data, "enter_1.mcfunction")));
+        Assert.Contains("mcsm.say.portal.1", File.ReadAllText(Path.Combine(data, "enter_1.mcfunction")));
         Assert.Equal(6, File.ReadAllLines(Path.Combine(data, "portals.mcfunction")).Count(l => l.StartsWith("summon ")));
 
         var url = PropertiesFile.Load(Path.Combine(hub.Folder, "server.properties")).Last(p => p.Key == "resource-pack").Value;

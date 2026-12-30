@@ -18,12 +18,15 @@ public partial class MainViewModel : ObservableObject
     {
         foreach (var e in ServerRegistry.Load()) Servers.Add(new ServerViewModel(e, Save, () => Servers));
         foreach (var s in Servers) Watch(s);
+        if (Servers.Count(s => Core.Hub.OpenUp(s.Entry)) > 0) Save();
         Selected = Servers.FirstOrDefault();
         // The front door asks from its own threads; the answers come from the window's.
         Door = new FrontDoor(
             k => Dispatcher.UIThread.InvokeAsync(() => Knocked(k)).GetTask(),
             id => Servers.FirstOrDefault(s => s.Entry.Id == id)?.Entry, Download);
         ApplyDoor();
+        // Quick, so a game's time is close and a portal answers at once.
+        new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Background, (_, _) => CollectReports()).Start();
         // Checks scheduled tasks every second, so times with seconds run on the dot.
         new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
         {

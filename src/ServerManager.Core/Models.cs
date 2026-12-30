@@ -44,6 +44,7 @@ public class ServerEntry
 
     /// <summary>This is the hub world that leads to the other servers.</summary>
     public bool IsHub { get; set; }
+    public bool HubOpened { get; set; }
     /// <summary>The protocol number the server answered with when it last ran, 0 before that.</summary>
     public int Protocol { get; set; }
 

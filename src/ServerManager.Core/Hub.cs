@@ -108,6 +108,15 @@ public static partial class Hub
             ["level-type"] = "minecraft:flat", ["generate-structures"] = "false", ["gamemode"] = "adventure", ["force-gamemode"] = "true",
             ["difficulty"] = "peaceful", ["pvp"] = "false", ["view-distance"] = "8", ["motd"] = "Hub", ["require-resource-pack"] = "false",
         });
+        OpenUp(e);
+    }
+
+    /// <summary>Once per hub: anyone may come in (new Minecraft starts with the whitelist on), and ops don't see the app's commands.</summary>
+    public static bool OpenUp(ServerEntry e)
+    {
+        if (!e.IsHub || e.HubOpened || !Directory.Exists(e.Folder)) return false;
+        PropertiesFile.Save(Path.Combine(e.Folder, "server.properties"), new Dictionary<string, string> { ["white-list"] = "false", ["broadcast-console-to-ops"] = "false" });
+        return e.HubOpened = true;
     }
 
     public static async Task InstallPlugins(ServerEntry e, Action<string> status)
@@ -143,7 +152,12 @@ public static partial class Hub
         $"data modify entity @e[type=item_display,tag=mcsm.p{spot},limit=1] item.components.\"minecraft:custom_model_data\".strings set value [\"{look.ToString().ToLowerInvariant()}_{spot}\"]";
 
     public static string SetInfo(int spot, IEnumerable<string> lines) =>
-        $"data modify entity @e[type=text_display,tag=mcsm.i{spot},limit=1] text set value {{text:{Quote(string.Join('\u0001', lines))}}}".Replace("\u0001", "\\n");
+        SetText($"mcsm.i{spot}", lines);
+
+    /// <summary>A shut or sleeping portal is dark: no outline, sparks or hum.</summary>
+    public static string[] SetGlow(int spot, PortalLook look) => look == PortalLook.Open
+        ? [$"tag @e[type=item_display,tag=mcsm.p{spot}] remove mcsm.dark", $"data merge entity @e[type=item_display,tag=mcsm.p{spot},limit=1] {{Glowing:1b}}"]
+        : [$"tag @e[type=item_display,tag=mcsm.p{spot}] add mcsm.dark", $"data merge entity @e[type=item_display,tag=mcsm.p{spot},limit=1] {{Glowing:0b}}"];
 
     // ---------------- publishing ----------------
 
@@ -163,8 +177,9 @@ public static partial class Hub
 
     static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
-    static string Display(double scale) =>
-        $"billboard:\"vertical\",brightness:{{sky:15,block:15}},transformation:{{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[{N(scale)}f,{N(scale)}f,{N(scale)}f]}}";
+    /// <summary>Turns to whoever looks, unless a yaw is given.</summary>
+    static string Display(double scale, int? yaw = null) =>
+        (yaw is { } y ? $"billboard:\"fixed\",Rotation:[{y}f,0f]," : "billboard:\"vertical\",") + $"brightness:{{sky:15,block:15}},transformation:{{translation:[0f,0f,0f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],scale:[{N(scale)}f,{N(scale)}f,{N(scale)}f]}}";
 
     /// <summary>The datapack: file path inside it to file text.</summary>
     public static Dictionary<string, string> Datapack(IReadOnlyList<Portal> portals)
@@ -177,7 +192,7 @@ public static partial class Hub
         f["data/minecraft/tags/function/tick.json"] = """{"values":["mcsm:tick"]}""";
 
         Function("load", "forceload add -16 -16 15 15", "scoreboard objectives add mcsm.left minecraft.custom:minecraft.leave_game",
-            "schedule function mcsm:setup 3s", "schedule function mcsm:care 1s");
+            "schedule function mcsm:setup 3s", "schedule function mcsm:care 1s", "schedule function mcsm:spin_0 4s", "schedule function mcsm:hum 4s");
         // Built once, so anything the owner changes later stays.
         Function("setup", "execute unless data storage mcsm:hub built run function mcsm:build", "function mcsm:portals");
         var build = new List<string> { $"fill -16 {FloorY - 1} -16 15 {FloorY - 1} 15 minecraft:smooth_stone", $"fill -3 {FloorY - 1} -3 3 {FloorY - 1} 3 minecraft:polished_andesite" };
@@ -200,9 +215,9 @@ public static partial class Hub
             var (x, z) = At(p.Spot);
             var a = Angles[p.Spot] * Math.PI / 180;
             var s = p.Spot;
-            place.Add($"summon minecraft:item_display {N(x)} {N(FloorY + 1.8)} {N(z)} {{Tags:[\"mcsm\",\"mcsm.p{s}\"],{Display(3)},item:{{id:\"minecraft:{Pane(p.Colour)}\",count:1,components:{{\"minecraft:custom_model_data\":{{strings:[\"open_{s}\"]}}}}}}}}");
-            place.Add($"summon minecraft:text_display {N(x)} {N(FloorY + 3.6)} {N(z)} {{Tags:[\"mcsm\",\"mcsm.t{s}\"],{Display(3)},background:0,line_width:1000,text:{{translate:\"mcsm.title.{s}\",fallback:{Quote(p.Title)}}}}}");
-            place.Add($"summon minecraft:text_display {N(x + 2.3 * Math.Cos(a))} {N(FloorY + 1.2)} {N(z + 2.3 * Math.Sin(a))} {{Tags:[\"mcsm\",\"mcsm.i{s}\"],{Display(1)},text:{{text:{Quote(p.Title)}}}}}");
+            place.Add($"summon minecraft:item_display {N(x)} {N(FloorY + 1.8)} {N(z)} {{Tags:[\"mcsm\",\"mcsm.p{s}\"],{Display(3, Angles[s])},Glowing:1b,glow_color_override:{p.Colour & 0xFFFFFF},item:{{id:\"minecraft:{Pane(p.Colour)}\",count:1,components:{{\"minecraft:custom_model_data\":{{strings:[\"open_{s}\"]}}}}}}}}");
+            place.Add($"summon minecraft:text_display {N(x)} {N(FloorY + 3.6)} {N(z)} {{Tags:[\"mcsm\",\"mcsm.t{s}\"],{Display(3, Angles[s])},background:0,line_width:1000,text:{{translate:\"mcsm.title.{s}\",fallback:{Quote(p.Title)}}}}}");
+            place.Add($"summon minecraft:text_display {N(x + 3.3 * Math.Cos(a) - .6 * Math.Sin(a))} {N(FloorY + 1.2)} {N(z + 3.3 * Math.Sin(a) + .6 * Math.Cos(a))} {{Tags:[\"mcsm\",\"mcsm.i{s}\"],{Display(1)},line_width:120,text:{{text:{Quote(p.Title)}}}}}");
         }
         Function("portals", place);
 
@@ -217,11 +232,39 @@ public static partial class Hub
         {
             var (x, z) = At(p.Spot);
             tick.Add($"execute as @a[tag=!mcsm.in,x={N(x)},y={FloorY},z={N(z)},distance=..1.4] run function mcsm:enter_{p.Spot}");
-            Function($"enter_{p.Spot}", "tag @s add mcsm.in", $"say mcsm:portal:{p.Spot}");
+            Function($"enter_{p.Spot}", "tag @s add mcsm.in", "execute at @s run playsound minecraft:block.portal.trigger ambient @s ~ ~ ~ 0.4 1.4", Report("portal", p.Spot));
         }
         Function("tick", tick);
+        Effects(portals, Function);
         Function("arrive", $"tp @s 0.5 {FloorY} 0.5 180 0", "tag @s add mcsm.seen", "scoreboard players reset @s mcsm.left");
         return f;
+    }
+
+    const int Turns = 8;
+
+    /// <summary>Sparks in the portal's two colours, turning round its oval like the swirl, and a quiet hum.</summary>
+    static void Effects(IReadOnlyList<Portal> portals, Action<string, IEnumerable<string>> function)
+    {
+        static string Rgb(uint c) => $"[{N((c >> 16 & 255) / 255.0)},{N((c >> 8 & 255) / 255.0)},{N((c & 255) / 255.0)}]";
+        static string Lit(int spot) => $"execute if entity @e[type=minecraft:item_display,tag=mcsm.p{spot},tag=!mcsm.dark] run ";
+        for (int turn = 0; turn < Turns; turn++)
+        {
+            var lines = new List<string> { $"schedule function mcsm:spin_{(turn + 1) % Turns} 2t" };
+            foreach (var p in portals)
+            {
+                var (x, z) = At(p.Spot);
+                var a = Angles[p.Spot] * Math.PI / 180;
+                for (int arm = 0; arm < 3; arm++)
+                {
+                    var t = (arm * 120 + turn * 120.0 / Turns) * Math.PI / 180;
+                    var side = 1.35 * Math.Cos(t);
+                    var (from, to) = arm == 1 ? (p.Colour2, p.Colour) : (p.Colour, p.Colour2);
+                    lines.Add($"{Lit(p.Spot)}particle minecraft:dust_color_transition{{from_color:{Rgb(from)},to_color:{Rgb(to)},scale:1.1}} {N(x + side * Math.Cos(a))} {N(FloorY + 1.8 + 1.75 * Math.Sin(t))} {N(z + side * Math.Sin(a))} 0.08 0.08 0.08 0 3");
+                }
+            }
+            function($"spin_{turn}", lines);
+        }
+        function("hum", [.. portals.Select(p => At(p.Spot) is var (x, z) ? $"{Lit(p.Spot)}playsound minecraft:block.portal.ambient ambient @a {N(x)} {N(FloorY + 1.8)} {N(z)} 0.3 {N(.9 + .05 * p.Spot)}" : ""), "schedule function mcsm:hum 4s"]);
     }
 
     /// <summary>The resource pack: the swirls, and the titles as letters of the game's font. Without it players still see glass and plain text.</summary>
